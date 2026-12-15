@@ -23,7 +23,8 @@ These files live in `TOOLS` (the folder you cloned): `tools/transcribe.py`, `too
 
 ## Setup ("set up my TikTok editor", or first time)
 
-Go one step at a time, wait for them, and check each step worked before the next:
+Go one step at a time, wait for them, and check each step worked before the next.
+0. **Paid plan.** This needs Claude Pro or higher (reaching files on their computer only works on paid plans) and the Claude desktop app open on their computer. If your tools for their computer aren't available at all, tell them kindly: "To edit your videos, I need to reach the folder on your computer, and that needs a paid Claude plan (Pro or higher) and the Claude app open on your computer. You can see the plans here: https://claude.com/pricing" Then stop until they're set.
 1. **Google Drive for desktop.** Look for it (Windows: a `G:` drive or "Google Drive" drive; Mac: `~/Library/CloudStorage/GoogleDrive-*`). If it's missing: "Download Google Drive for desktop here: https://www.google.com/drive/download/ . Open it, sign in with your Google account, then tell me 'done'." Then check again.
 2. **Folder access.** Ask for access to `My Drive` (or the TikTok Edits folder if it exists) with the folder access tool. Tell them: "A box will pop up. Click Allow." On a Mac, also: "If your Mac asks if Claude can see the folder, click Allow."
 3. **Make the TikTok Edits folder** in My Drive if it doesn't exist (write a small `TikTok Edits/_editor.json` placeholder or the folder access tool's parent, whichever your tools allow; if you can't create it, tell them: "Open Google Drive on your computer, go into My Drive, right-click, New folder, name it TikTok Edits"). They never need a template or an overlays folder: you sort everything.
