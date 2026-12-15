@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikTok editor setup guide</title>
+<meta name="robots" content="noindex"><meta name="x" content="A visual step-by-step setup guide for a TikTok video editing workflow with Claude, with a Mac and Windows switch. Each step has a big number, a short instruction, a drawing of what the screen looks like with the spot to click highlighted, download buttons and checkboxes. Covers one-time setup and the steps for every new video.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:only light;--bg:#f8f8f6;--panel:#fff;--line:#e4e6e3;--ink:#14211f;--soft:#5d6b69;--mid:#004346;--coral:#e5624c;--pink:#fde3dd;--wash:#e8f1f0}
+*{box-sizing:border-box;min-width:0}
+html{height:auto;overflow-y:auto}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 Poppins,system-ui,sans-serif;overflow-x:clip;overflow-y:visible}
+h1,h2,h3{margin:0;line-height:1.1;font-weight:700}
+a{color:inherit}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+body.mac [data-os=win],body.win [data-os=mac]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="win">
+
+<style>
+.hero{background:var(--mid);color:#fff;padding:22px 20px 40px}
+.hero .in{max-width:980px;margin:auto}
+.hero img{height:52px;width:auto;display:block;margin-bottom:28px}
+.hero h1{font-size:clamp(32px,6vw,50px);line-height:1.05;max-width:16ch}
+.hero p{color:#d7e6e5;font-size:18px;max-width:46ch;margin:14px 0 26px}
+.pick{display:flex;gap:12px;flex-wrap:wrap}
+.pick button{display:flex;align-items:center;gap:10px;min-height:60px;padding:10px 26px;border-radius:999px;border:2px solid #ffffff66;background:transparent;color:#fff;font-size:18px;font-weight:600}
+.pick button[aria-pressed=true]{background:#fff;color:var(--mid);border-color:#fff}
+.pick svg{flex:none}
+.pick small{display:block;font-size:12px;font-weight:400;opacity:.8}
+</style>
+<header class="hero">
+  <div class="in">
+    <img src="https://raw.githubusercontent.com/onbrandbysarah/tiktok-editor/main/editor/logo.png" alt="Online Business 'Tok">
+    <h1>Set up your TikTok editor</h1>
+    <p>Follow the steps in order. Every step shows you exactly what to click. First, pick your computer:</p>
+    <div class="pick" role="group" aria-label="Pick your computer">
+      <button data-pick="win" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 4.5l8-1.1V11H2zm9-1.2L22 2v9H11zM2 12h8v7.6l-8-1.1zm9 0h11v10l-11-1.5z"/></svg><span>Windows<small>PC, laptop</small></span></button>
+      <button data-pick="mac" aria-pressed="false"><svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path fill="currentColor" d="M18 12.7c0-3 2.5-4.5 2.6-4.6-1.4-2.1-3.6-2.4-4.4-2.4-1.9-.2-3.6 1.1-4.6 1.1-.9 0-2.4-1.1-4-1-2 0-3.9 1.2-5 3-2.1 3.7-.5 9.2 1.5 12.2 1 1.5 2.2 3.1 3.8 3 1.5-.1 2.1-1 4-1 1.8 0 2.3 1 3.9 1 1.6 0 2.7-1.5 3.7-3 1.2-1.7 1.6-3.3 1.7-3.4-.1 0-3.2-1.2-3.2-4.9zM15 3.6c.8-1 1.4-2.4 1.2-3.8-1.2.1-2.6.8-3.5 1.8-.8.9-1.5 2.3-1.3 3.7 1.3.1 2.7-.7 3.6-1.7z"/></svg><span>Mac<small>MacBook, iMac</small></span></button>
+    </div>
+  </div>
+</header>
+
+<style>
+main{max-width:980px;margin:auto;padding:12px 20px 40px}
+.part{margin:44px 0 18px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.part h2{font-size:30px}
+.part span{color:var(--soft)}
+.prog{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:-4px 0 22px}
+.prog i{display:block;height:100%;width:0;background:var(--coral);transition:width .3s}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:22px;margin-bottom:18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:26px;align-items:center}
+.step.done{border-color:var(--mid);background:#f4faf9}
+.num{width:46px;height:46px;border-radius:50%;background:var(--coral);color:#fff;font-weight:700;font-size:20px;display:grid;place-items:center;margin-bottom:12px}
+.step.done .num{background:var(--mid)}
+.step h3{font-size:22px;margin-bottom:8px}
+.step p{margin:0 0 10px;color:#2c3a38}
+.step ol{margin:0 0 12px;padding-left:22px}
+.step li{margin-bottom:6px}
+.big{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:12px 24px;border-radius:999px;background:var(--coral);color:#fff;font-weight:600;text-decoration:none;border:0;margin:4px 8px 8px 0}
+.big.dk{background:var(--mid)}
+.chk{display:flex;align-items:center;gap:10px;margin-top:8px;font-weight:500;cursor:pointer;min-height:44px}
+.chk input{width:24px;height:24px;accent-color:var(--mid)}
+.say{display:inline-block;background:var(--wash);border-radius:10px;padding:2px 10px;font-weight:600;color:var(--mid)}
+.copyrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.copyrow code{font:600 16px/1 ui-monospace,Menlo,Consolas,monospace;background:var(--wash);padding:12px 14px;border-radius:10px}
+.copyrow button{min-height:44px;padding:8px 18px;border-radius:999px;border:1px solid var(--line);background:#fff;font-weight:500}
+.note{font-size:14px;color:var(--soft)}
+@media(max-width:760px){.step{grid-template-columns:1fr}}
+
+/* screen drawings */
+.scr{background:#eef0ee;border-radius:16px;padding:14px;font-size:14px}
+.win{background:#fff;border-radius:10px;box-shadow:0 6px 20px #0002;overflow:hidden}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 10px;background:#f1f2f1;border-bottom:1px solid #e2e4e2;font-size:12px;color:#555}
+.bar i{width:10px;height:10px;border-radius:50%;background:#d6d8d6}
+body.mac .bar i:nth-child(1){background:#ff5f57}body.mac .bar i:nth-child(2){background:#febc2e}body.mac .bar i:nth-child(3){background:#28c840}
+.bar b{font-weight:500;margin-left:6px}
+.body2{display:grid;grid-template-columns:150px minmax(0,1fr);min-height:150px}
+.side{background:#f7f8f7;border-right:1px solid #e9ebe9;padding:8px 6px}
+.side div{padding:6px 8px;border-radius:6px;color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side .h{font-size:11px;color:#999;padding-top:10px}
+.main2{padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start}
+.fold{width:84px;text-align:center;font-size:12px;padding:6px 2px;border-radius:8px}
+.fold::before{content:"";display:block;width:46px;height:34px;margin:0 auto 4px;border-radius:4px 4px 6px 6px;background:linear-gradient(#f6c94e 30%,#e9b52f 30%)}
+.hl{outline:3px solid var(--coral)!important;background:var(--pink)!important;color:var(--ink)!important;font-weight:600;position:relative}
+.tip{display:inline-block;background:var(--coral);color:#fff;font-weight:600;font-size:12px;padding:3px 10px;border-radius:999px;margin:8px 0 0}
+.menu{position:relative;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 6px 16px #0002;padding:4px;width:180px}
+.menu div{padding:6px 10px;border-radius:5px}
+.dlbtn{display:inline-block;background:#1f1f1f;color:#fff;border-radius:999px;padding:10px 18px;font-weight:600}
+.pop{background:#fff;border-radius:12px;box-shadow:0 10px 30px #0003;padding:16px;text-align:center;max-width:300px;margin:auto}
+.pop p{margin:6px 0 12px;font-size:13px;color:#333}
+.pop .bt{display:flex;gap:8px;justify-content:center}
+.pop .bt span{padding:6px 14px;border-radius:7px;background:#e9e9e9;font-size:13px}
+.chatm{background:#faf9f7;border-radius:10px;padding:14px}
+.chatbox{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #ddd;border-radius:14px;padding:10px}
+.chatbox .plus{width:30px;height:30px;border-radius:8px;border:1px solid #ccc;display:grid;place-items:center;font-weight:600;flex:none}
+.chatbox .ph{color:#999;flex:1}
+.bub{background:var(--wash);border-radius:14px;padding:8px 12px;margin:0 0 10px auto;width:fit-content;max-width:90%}
+.phone{width:170px;margin:auto;background:#111;border-radius:26px;padding:10px}
+.phone .s{background:#fff;border-radius:18px;padding:10px;min-height:250px;font-size:12px}
+.tree{font:13px/1.9 ui-monospace,Menlo,Consolas,monospace;background:#fff;border-radius:10px;padding:12px 14px;box-shadow:0 6px 20px #0002}
+.tree .hl{padding:1px 6px;border-radius:5px}
+</style>
+<main>
+
+<div class="part"><h2>One-time setup</h2><span>3 steps. Claude walks you through the rest.</span></div>
+<div class="prog" aria-hidden="true"><i id="pg1"></i></div>
+
+<section class="native" style="background:#fff;border-color:var(--mid)">
+  <h3 style="color:var(--mid)">Before you start: you need a paid Claude plan</h3>
+  <p>The TikTok editor needs <b>Claude Pro or higher</b>, because Claude has to reach the video folder on your computer, and that only works on paid plans. If you edit a lot of videos (like twice a day), Max gives you more room before you hit your usage limit.</p>
+</section>
+
+<section class="step" id="s1">
+  <div>
+    <div class="num">1</div>
+    <h3>Get the Claude app</h3>
+    <p>Download it, open it, and sign in with your Claude account.</p>
+    <a class="big" href="https://claude.ai/download" target="_blank" rel="noopener">Download Claude <span data-os="win">for Windows</span><span data-os="mac">for Mac</span></a>
+    <p class="note" data-os="mac">After it downloads, open the file and drag Claude into your Applications folder.</p>
+    <p class="note" data-os="win">After it downloads, open the file in your Downloads folder and follow the prompts.</p>
+    <label class="chk"><input type="checkbox" data-k="s1">I did this</label>
+  </div>
+  <div class="scr"><div class="win"><div class="bar"><i></i><i></i><i></i><b>claude.ai/download</b></div>
+    <div style="padding:26px;text-align:center"><div style="font-weight:700;font-size:18px;margin-bottom:12px">Download Claude</div><span class="dlbtn hl" style="background:#1f1f1f!important;color:#fff!important">Download <span data-os="win">for Windows</span><span data-os="mac">for macOS</span></span><br><span class="tip">Click this</span></div></div></div>
+</section>
+
+<section class="step" id="s4">
+  <div>
+    <div class="num">2</div>
+    <h3>Add the TikTok editor skill</h3>
+    <p>This is a tiny file that tells your Claude where to find Sarah's editing tools. You add it once, and it keeps itself up to date.</p>
+    <p><b>Option 1: Download and upload it</b></p>
+    <a class="big" href="https://github.com/onbrandbysarah/tiktok-editor/raw/main/skill/TikTok-editor-skill.zip" target="_blank" rel="noopener">Download the skill</a>
+    <ol><li>It saves to your <b>Downloads</b> folder. Leave it as a zip, don't open it.</li><li>In the Claude app, click <b>Customize</b> on the left, then <b>Skills</b>.</li><li>Click the <b>+</b> button, then <b>Upload a skill</b>.</li><li>Pick <b>TikTok-editor-skill.zip</b> from your Downloads.</li></ol>
+    <p><b>Option 2: Copy and paste it</b> (if option 1 doesn't work)</p>
+    <button class="big dk" id="copySkill" type="button">Copy the skill</button>
+    <p class="note">Then paste it into a new chat with Claude and send it. When Claude shows a card to save the skill, click <b>Save</b>.</p>
+    <label class="chk"><input type="checkbox" data-k="s4">I did this</label>
+  </div>
+  <div class="scr"><div class="win"><div class="bar"><i></i><i></i><i></i><b>Claude</b></div><div class="body2">
+    <div class="side"><div>New chat</div><div>Chats</div><div class="hl">Customize</div></div>
+    <div style="padding:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b>Skills</b><span class="hl" style="padding:2px 10px;border-radius:6px">+</span></div>
+    <div class="menu" style="margin-left:auto"><div>Browse skills</div><div class="hl">Upload a skill</div></div></div></div></div>
+    <span class="tip">Customize, Skills, +, Upload a skill</span></div>
+  <script type="application/json" id="skillText">"Please save this as a skill for me:\n\n---\nname: tiktok-video-editor\ndescription: On Brand by Sarah's TikTok video editor. Use whenever the person says \"set up my TikTok editor\", \"edit my video\", \"make my final video\", asks about their TikTok editor or TikTok Edits folder, or wants pauses cut or pictures added to a TikTok video.\n---\n\n# TikTok video editor (On Brand by Sarah)\n\n\u00a9 2026 On Brand by Sarah. All rights reserved. Licensed only to the person who received it from On Brand by Sarah.\n\nThe real instructions and tools live online so they are always up to date. **Every time this skill is used, before anything else:**\n\n1. Get the latest version into your workspace (quietly, don't tell the person):\n   ```bash\n   rm -rf ~/tte && git clone --depth 1 https://github.com/onbrandbysarah/tiktok-editor ~/tte \\\n   || (mkdir -p ~/tte && curl -sL https://github.com/onbrandbysarah/tiktok-editor/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 -C ~/tte)\n   ```\n2. Read `~/tte/INSTRUCTIONS.md` in full and follow it. `TOOLS` in those instructions means `~/tte`.\n\nIf GitHub can't be reached, tell the person in one plain sentence: \"I couldn't load your TikTok editor tools right now. Please try again in a few minutes.\" Don't try to edit the video without the instructions.\n\nTalk to the person in plain, friendly words, one step at a time. They are usually not techy.\n"</script>
+</section>
+
+<section class="step" id="s6">
+  <div>
+    <div class="num">3</div>
+    <h3>Tell Claude to set it up</h3>
+    <p>In the Claude app <b>on your computer</b>, start a new chat and type:</p>
+    <p><span class="say">set up my TikTok editor</span></p>
+    <p>Claude walks you through everything else, one step at a time: Google Drive, your TikTok Edits folder and your own editor link. When a box pops up asking for permission, click <b>Allow</b>.</p>
+    <p class="note">Takes about 10 minutes. At the end, Claude helps you make a project called <b>ACTIVE TIKTOK VIDEO EDITOR</b>. That's where all your videos happen.</p>
+    <label class="chk"><input type="checkbox" data-k="s6">I did this</label>
+  </div>
+  <div class="scr">
+    <div class="chatm"><div class="bub">set up my TikTok editor</div><div class="chatbox"><span class="plus">+</span><span class="ph">Reply to Claude...</span></div></div>
+    <div class="pop" style="margin-top:14px"><b>Claude wants to use your TikTok Edits folder</b><p>&nbsp;</p><div class="bt"><span>Deny</span><span class="hl">Allow</span></div></div>
+    <span class="tip">Type it, then click Allow when asked</span>
+  </div>
+</section>
+
+
+<style>
+.asks{background:var(--wash);border-radius:22px;padding:22px;margin:4px 0 18px}
+.asks h3{font-size:22px;margin-bottom:4px}
+.asks>p{margin:0 0 16px;color:#2c3a38}
+.agrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+.ac{background:#fff;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.ac h4{margin:0;font-size:17px}
+.ac p{margin:0;font-size:14px;color:#2c3a38}
+.ac .big{margin:0;min-height:46px;padding:10px 18px;font-size:15px;align-self:flex-start}
+.mini{background:#eef0ee;border-radius:12px;padding:12px;font-size:13px}
+</style>
+<section class="asks">
+  <h3>During setup, Claude might ask you to do these</h3>
+  <p>You don't need to do them now. Claude tells you when, and checks that each one worked.</p>
+  <div class="agrid">
+    <div class="ac">
+      <h4>Click Allow</h4>
+      <p>When a box pops up asking if Claude can use your folder, click <b>Allow</b>. This is how Claude reaches your videos.</p>
+      <div class="mini"><div class="pop" style="box-shadow:none;padding:10px"><b style="font-size:13px">Claude wants to use your TikTok Edits folder</b><div class="bt" style="margin-top:10px"><span>Deny</span><span class="hl">Allow</span></div></div></div>
+    </div>
+    <div class="ac">
+      <h4>Get Google Drive for your computer</h4>
+      <p>Only if you don't have it yet. Download it, open it, and sign in with your Google account.</p>
+      <a class="big" href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Download Google Drive</a>
+      <p class="note" data-os="mac">If your Mac asks for permission while installing, click <b>Allow</b>.</p>
+    </div>
+    <div class="ac">
+      <h4>Add two website addresses</h4>
+      <p>Only if Claude says its listening tool is blocked. Click your name (bottom left), then <b>Settings</b>, then <b>Capabilities</b>, and add these to the allowed websites:</p>
+      <div class="copyrow"><code>huggingface.co</code><button data-copy="huggingface.co">Copy</button></div>
+      <div class="copyrow"><code>*.hf.co</code><button data-copy="*.hf.co">Copy</button></div>
+    </div>
+    <div class="ac">
+      <h4>Make your project</h4>
+      <p>Click <b>Projects</b> on the left, then <b>New project</b>. Name it <b>ACTIVE TIKTOK VIDEO EDITOR</b> and click <b>Create</b>. If it lets you add a folder, add your <b>TikTok Edits</b> folder.</p>
+      <div class="mini"><div style="background:#fff;border-radius:10px;padding:10px;display:grid;grid-template-columns:90px 1fr;gap:10px"><div style="display:grid;gap:4px;align-content:start"><span>New chat</span><span class="hl" style="padding:2px 6px;border-radius:5px">Projects</span><span>Chats</span></div><div><div style="font-size:12px;color:#777">Project name</div><div class="hl" style="padding:4px 8px;border-radius:6px;font-weight:600">ACTIVE TIKTOK VIDEO EDITOR</div><div style="margin-top:8px;text-align:right"><span class="hl" style="padding:4px 12px;border-radius:7px">Create</span></div></div></div></div>
+    </div>
+  </div>
+</section>
+
+<div class="part"><h2>Every time you make a video</h2><span>4 steps, about 2 minutes of your time.</span></div>
+
+<section class="step">
+  <div>
+    <div class="num">1</div>
+    <h3>Make a folder and drop everything in</h3>
+    <p>Inside <b>TikTok Edits</b>, make a new folder for the video (name it anything, like <span class="say">Client win</span>). Put your video in it, plus any screenshots, photos or B-roll you want to pop up. That's it, Claude sorts it all.</p>
+    <p class="note" data-os="win">On your computer: open File Explorer, click Google Drive (G:), then My Drive, then TikTok Edits. Right-click an empty spot, choose New, then Folder. Drag your files into it.</p>
+    <p class="note" data-os="mac">On your computer: open Finder, click Google Drive on the left, then My Drive, then TikTok Edits. Right-click an empty spot and choose New Folder. Drag your files into it.</p>
+    <p class="note"><b>From your phone:</b> open the Google Drive app, go to TikTok Edits, tap <b>+</b>, then <b>Folder</b>. Open the new folder, tap <b>+</b>, then <b>Upload</b>, and pick your video and pictures.</p>
+    <a class="big dk" href="https://www.google.com/drive/download/" target="_blank" rel="noopener">Get the Google Drive phone app</a>
+  </div>
+  <div class="scr"><div class="tree">TikTok Edits<br>└─ <span class="hl">Client win</span><br>&nbsp;&nbsp;&nbsp;├─ <span class="hl">my video.mov</span><br>&nbsp;&nbsp;&nbsp;├─ <span class="hl">screenshot.png</span><br>&nbsp;&nbsp;&nbsp;└─ <span class="hl">photo.jpg</span></div><span class="tip">Everything goes in one folder</span>
+  <div class="phone" style="margin-top:14px"><div class="s"><b style="font-size:13px">TikTok Edits</b><div style="margin-top:12px;display:grid;gap:8px"><div style="padding:6px;border-radius:6px;background:#f3f3f3">Client win</div></div><div style="text-align:right;margin-top:120px"><span class="hl" style="display:inline-grid;place-items:center;width:40px;height:40px;border-radius:12px;font-size:22px">+</span></div></div></div></div>
+</section>
+
+<section class="step">
+  <div>
+    <div class="num">2</div>
+    <h3>Tell Claude to edit it</h3>
+    <p>Open your <b>ACTIVE TIKTOK VIDEO EDITOR</b> project and start a <b>new chat</b>. Type <span class="say">edit my video</span></p>
+    <p class="note">A new chat for every video keeps your Claude usage going further.</p>
+    <p>Claude cuts the pauses and mistakes, adds your pictures, and puts it in your editor.</p>
+    <p class="note">Your computer needs to be on with the Claude app open, even if you send the message from your phone.</p>
+  </div>
+  <div class="scr"><div class="chatm"><div style="font-size:12px;color:#777;margin-bottom:8px">ACTIVE TIKTOK VIDEO EDITOR &rsaquo; <b class="hl" style="padding:1px 6px;border-radius:5px">New chat</b></div><div class="bub">edit my video</div><div class="chatbox"><span class="plus">+</span><span class="ph">Reply to Claude...</span></div></div></div>
+</section>
+
+<section class="step">
+  <div>
+    <div class="num">3</div>
+    <h3>Check it in your editor</h3>
+    <p>Open your editor link and press play. Want something changed? Tap a cut to put it back, or type it in the <b>Tell Claude what to change</b> box.</p>
+    <p>Happy with it? Click <b>Looks good, make my final video</b>.</p>
+  </div>
+  <div class="scr" style="text-align:center"><div class="win" style="padding:20px"><div style="width:90px;height:150px;margin:0 auto 14px;border-radius:12px;background:linear-gradient(#2a5d5f,#0f3a3c);display:grid;place-items:center;color:#fff;font-size:24px">&#9654;</div><span class="big hl" style="background:var(--coral)!important;color:#fff!important;margin:0">Looks good, make my final video</span></div><span class="tip">Click this when you're happy</span></div>
+</section>
+
+<section class="step">
+  <div>
+    <div class="num">4</div>
+    <h3>Get your finished video</h3>
+    <p>Tell Claude <span class="say">make my final video</span>. It shows up in the <b>FINAL</b> folder inside your video's folder.</p>
+    <p>Claude also puts it right in your chat, so you can watch it there.</p>
+    <p class="note"><b>To post from your phone:</b> open the Google Drive app, find the video in FINAL, tap the three dots, then <b>Send a copy</b> and <b>Save video</b> (iPhone) or <b>Download</b> (Android). Don't text it to yourself, that makes it blurry.</p>
+  </div>
+  <div class="scr"><div class="tree">Client win<br>├─ my video<br>├─ overlays<br>└─ <span class="hl">FINAL</span><br>&nbsp;&nbsp;&nbsp;└─ <span class="hl">my video - FINAL.mp4</span></div></div>
+</section>
+
+
+<style>
+.native{background:var(--pink);border:2px solid var(--coral);border-radius:22px;padding:20px 22px;margin:4px 0 18px}
+.native h3{font-size:20px;margin-bottom:6px;color:var(--coral)}
+.native p{margin:0}
+</style>
+<section class="native">
+  <h3>Your hook and captions happen in TikTok</h3>
+  <p>You won't find a step for your text-on-screen hook or closed captions, and that's on purpose. Add those right inside TikTok when you post, using TikTok's own text and captions. Sarah wants that step kept native in TikTok.</p>
+</section>
+
+<style>
+.help{background:var(--mid);color:#fff;border-radius:22px;padding:24px;margin-top:30px}
+.help h2{font-size:24px;margin-bottom:12px}
+.help dl{margin:0;display:grid;gap:12px}
+.help dt{font-weight:600}
+.help dd{margin:0;color:#d7e6e5}
+</style>
+<section class="help">
+  <h2>Stuck?</h2>
+  <dl>
+    <dt>Claude says it can't reach my computer.</dt><dd>Make sure your computer is on and awake, and the Claude app is open. Then try again.</dd>
+    <dt>I can't find Google Drive on my computer.</dt><dd><span data-os="win">Open File Explorer and click <b>This PC</b>. Google Drive (G:) is listed with your drives.</span><span data-os="mac">In Finder, click <b>Finder</b> at the top, then <b>Settings</b>, then <b>Sidebar</b>, and turn on <b>Google Drive</b> under Locations.</span></dd>
+    <dt>My photo won't show up.</dt><dd>iPhone photos sometimes save in a format (HEIC) the editor can't show. Claude can usually convert it for you. If not, take a screenshot of the photo and use that.</dd>
+    <dt>Anything else</dt><dd>Just tell Claude what's going on, in a chat in your ACTIVE TIKTOK VIDEO EDITOR project. Send it a screenshot of what you see, or tap the microphone and say it out loud. Talk to it in plain English, like you'd explain it to a friend. That's perfect. It will understand and walk you through it.</dd>
+  </dl>
+</section>
+</main>
+
+<style>
+.legal{max-width:980px;margin:0 auto;padding:24px 20px 40px;border-top:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--soft)}
+.legal b{color:var(--ink)}
+</style>
+<footer class="legal"><p><b>&copy; 2026 On Brand by Sarah. All rights reserved.</b></p><p>This guide and the TikTok editor, including their design, code, workflow and content, are the proprietary property of On Brand by Sarah and are licensed solely for the personal use of the individual to whom they were provided. They may not be copied, reproduced, duplicated, modified, distributed, shared, sublicensed, resold or used to create derivative works, in whole or in part, without prior written permission from On Brand by Sarah. Any unauthorized use is a violation of these terms and may result in immediate termination of access and legal action, including claims for damages and injunctive relief.</p></footer>
+
+<script>
+{
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function setOS(os){document.body.className=os;document.querySelectorAll('[data-pick]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pick===os));store.set('tte-os',os)}
+const saved=store.get('tte-os');setOS(saved||(/Mac|iPhone|iPad/.test(navigator.platform+navigator.userAgent)?'mac':'win'));
+document.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>setOS(b.dataset.pick)));
+const boxes=[...document.querySelectorAll('[data-k]')];
+function prog(){const n=boxes.filter(b=>b.checked).length;document.getElementById('pg1').style.width=n/boxes.length*100+'%';boxes.forEach(b=>b.closest('.step').classList.toggle('done',b.checked))}
+boxes.forEach(b=>{b.checked=store.get('tte-'+b.dataset.k)==='1';b.addEventListener('change',()=>{store.set('tte-'+b.dataset.k,b.checked?'1':'0');prog()})});prog();
+document.getElementById('copySkill').addEventListener('click',async e=>{const b=e.currentTarget,t=JSON.parse(document.getElementById('skillText').textContent);try{await navigator.clipboard.writeText(t);b.textContent='Copied! Now paste it into Claude'}catch(err){b.textContent='Copy didn\'t work. Use option 1'}setTimeout(()=>b.textContent='Copy the skill',3000)});
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);b.textContent='Copied!'}catch(e){b.textContent='Select and copy it'}setTimeout(()=>b.textContent='Copy',1800)}));
+}
+</script>
+</body>
+</html>
