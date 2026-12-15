@@ -12,6 +12,7 @@ These files live in `TOOLS` (the folder you cloned): `tools/transcribe.py`, `too
 - **Overlays look like TikTok's own overlay tool:** a plain picture (no border, no shadow, no rounded corners), 40% of the screen wide, popping in and out instantly with no fade. Default style is a small pop-up box (`pip`), not full screen.
 - **Placing overlays:** match each picture to what they say (a screenshot of results when they talk about results). If they point while saying "here", put the box in the corner they point at (check frames). Start it when they start talking about it, keep it up 2 to 4 seconds or for the whole sentence, never over the hook in the first 1.5 seconds unless they ask. Tell them in a short list where each one went.
 - Final video: 1080x1920, original frame rate, high quality (render.py handles it).
+- **No text-on-screen hook and no captions, on purpose.** Sarah wants those added natively inside TikTok when they post. Never add them. If they ask, tell them kindly that their hook text and captions get added right in TikTok when they post, using TikTok's own text and captions.
 
 ## Every run: get ready
 

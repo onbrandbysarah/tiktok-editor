@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.0">
+<meta name="tte-version" content="1.0.3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -128,6 +128,8 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
 .box h3{font-size:17px;margin-bottom:4px}
 .box .hint{font-size:13px;color:var(--soft);margin:0 0 12px}
+.native{margin-top:10px;padding:12px 14px;border-radius:14px;background:var(--pink);font-size:14px;line-height:1.5}
+.native b{color:var(--coral)}
 .stats{display:flex;gap:22px;flex-wrap:wrap;margin:8px 0 4px}
 .stats div{font-size:13px;color:var(--soft)}
 .stats b{display:block;font-size:26px;color:var(--ink);font-weight:600;line-height:1.1}
@@ -158,6 +160,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
         <div><b id="sOv">0</b>overlays</div>
       </div>
       <p class="hint" id="noedit" style="color:var(--coral)"></p>
+      <div class="native"><b>Your hook and captions happen in TikTok.</b> There's no step here for the text-on-screen hook or closed captions, on purpose. Add those right inside TikTok when you post, using TikTok's own text and captions.</div>
     </div>
 
 <style>
@@ -514,7 +517,7 @@ $('chatF').addEventListener('submit',async e=>{e.preventDefault();const text=$('
 - overlays: pictures shown on top of the video, {file,s,e,style,corner}. style "pip" is a small pop-up box, "full" covers the whole screen. corner is tl, tr, bl or br (top/bottom, left/right).
 - A word is removed when its middle falls inside a cut with on:true.
 Rules: keep cuts tight, with no dead air between sentences. When you cut words, cut from 0.04s after the end of the word before them to 0.04s before the start of the word after them. Never cut part of a word. To put something back, set on:false on the cut instead of deleting it. Keep everything the person did not ask to change exactly as it is. Only use overlay files from the list. If the request is unclear, change nothing and ask a short question.
-If they ask for something this editor can't do (making the final video, using files from their Google Drive, adding music, captions or text), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.
+If they ask for text on screen, a text hook or captions, set cuts and overlays to null and tell them those are left out on purpose: they add their text-on-screen hook and captions right inside TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.
 Overlay files: ${JSON.stringify(V.ovs.map(f=>({file:f.file,name:f.name,kind:f.kind})))}
 Transcript (index|start-end|word):
 ${words||'(no transcript)'}
