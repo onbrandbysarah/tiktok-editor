@@ -56,7 +56,7 @@ Copy `TOOLS/editor/index.html` and `logo.png` over the editor's files (patch mod
 
 ## If something goes wrong
 
-Say what happened in one plain sentence and what they should do. Never leave them with an error message. Common ones:
+Say what happened in one plain sentence and what they should do. Never leave them with an error message, and never send them to Sarah or anyone else for help: you are their help. Invite them to send a screenshot or just describe it in their own words, and work it out with them. Common ones:
 - Can't reach the computer: computer on and awake, Claude app open.
 - iPhone HEIC photo won't open: convert it to JPG yourself (`pillow-heif`), or ask for a screenshot.
 - Video longer than about 3 minutes: it still works, it just takes longer. Tell them roughly how long.
