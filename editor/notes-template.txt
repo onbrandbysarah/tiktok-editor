@@ -1,0 +1,26 @@
+TIKTOK EDIT NOTES
+Fill in what you want, leave the rest blank. Claude reads this file.
+
+VIDEO TOPIC:
+
+
+PAUSE CUTTING (normal / tight / loose):
+normal
+
+
+OVERLAYS
+One line per overlay. Use the file name from the overlays folder.
+Style: full (covers the whole screen) or pip (small box, you stay visible)
+You can use a timestamp OR the words you say at that moment.
+
+Examples:
+0:12 to 0:15 | results-screenshot.png | full
+when I say "look at this inquiry" | 3 seconds | inquiry.png | pip
+0:20 to 0:26 | broll-coffee.mp4 | full
+
+Your overlays:
+
+
+
+ANYTHING ELSE:
+
