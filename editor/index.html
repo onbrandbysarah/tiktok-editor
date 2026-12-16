@@ -275,23 +275,31 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .blk.cut.off{background:transparent;border:2px dashed var(--coral);color:var(--coral)}
 .blk.ov{background:var(--mid);border:2px solid var(--mid)}
 .blk.ov.sel{border-color:var(--coral)}
-.blk.tx{background:#14211f;border:2px solid #14211f}
-.blk.tx.sel{border-color:var(--coral)}
+.blk.tx{background:#14211f;border:0;padding:0 20px;border-radius:7px;gap:8px}
+.blk.tx::before,.blk.tx::after{width:14px;background:#fff;border:2px solid #14211f;border-radius:6px;background-image:linear-gradient(#14211f,#14211f);background-size:2px 40%;background-position:center;background-repeat:no-repeat}
+.blk.tx.sel{outline:3px solid var(--coral);outline-offset:1px}
+.blk.tx.sel::before,.blk.tx.sel::after{border-color:var(--coral);background-color:var(--coral);background-image:linear-gradient(#fff,#fff)}
+.blk.tx b{font-weight:500;opacity:.7}
+.tlS{overflow-x:auto;overflow-y:hidden;padding-bottom:6px}
+.zm{display:flex;align-items:center;gap:8px;float:right}
+.zm button{min-height:36px;width:40px;padding:0;font-size:18px}
+.tip{position:fixed;z-index:40;background:var(--ink);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;pointer-events:none;transform:translate(-50%,-120%)}
 .blk::before,.blk::after{content:"";position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}
 .blk::before{left:0}.blk::after{right:0}
 .ph{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);pointer-events:none;z-index:3}
 .ph::before{content:"";position:absolute;top:-4px;left:-5px;border:6px solid transparent;border-top-color:var(--ink)}
 </style>
   <section class="tlw">
+    <div class="zm"><span class="hint" style="margin:0;font-size:13px">Zoom</span><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zIn" aria-label="Zoom in">+</button></div>
     <h3>Timeline</h3>
-    <p class="hint" style="font-size:13px;color:var(--soft);margin:2px 0 0">Drag the edges of a cut or overlay to change it. Drag an overlay to move it. Click the bars to jump.</p>
-    <div class="tl" id="tl">
+    <p class="hint" style="font-size:13px;color:var(--soft);margin:2px 0 0">Drag the white handles on a text bar to make it stay up longer or shorter, just like TikTok. Drag the edges of a cut or overlay to change it. Drag a bar to move it.</p>
+    <div class="tlS" id="tlS"><div class="tl" id="tl">
       <div class="rul" id="rul"></div>
       <div class="row" id="rowC"><canvas id="wave"></canvas><span class="lab">Cuts</span></div>
       <div class="row" id="rowO"><span class="lab">Overlays</span></div>
       <div class="row" id="rowT"><span class="lab">Text</span></div>
       <div class="ph" id="ph"></div>
-    </div>
+    </div></div><div class="tip hide" id="tip"></div>
   </section>
 </main>
 
@@ -462,7 +470,7 @@ function timeline(){
   ['rowC','rowO','rowT'].forEach(r=>$(r).querySelectorAll('.blk').forEach(x=>x.remove()));
   const lane=[],ends=[];E.texts.map((x,i)=>i).sort((a,b)=>E.texts[a].s-E.texts[b].s).forEach(i=>{const x=E.texts[i];let l=ends.findIndex(e=>e<=x.s);if(l<0){l=ends.length;ends.push(0)}ends[l]=x.e;lane[i]=l});
   $('rowT').style.height=Math.max(48,12+ends.length*32)+'px';
-  $('rowT').insertAdjacentHTML('beforeend',E.texts.map((x,i)=>`<div class="blk tx${x===selT?' sel':''}" data-k="t" data-i="${i}" style="${pc(x.s,x.e)};top:${6+lane[i]*32}px;bottom:auto;height:28px">${esc(String(x.text).split('\n')[0])}</div>`).join(''));
+  $('rowT').insertAdjacentHTML('beforeend',E.texts.map((x,i)=>`<div class="blk tx${x===selT?' sel':''}" data-k="t" data-i="${i}" style="${pc(x.s,x.e)};top:${6+lane[i]*32}px;bottom:auto;height:28px">${esc(String(x.text).split('\n')[0])} <b>${(outT(x.e)-outT(x.s)).toFixed(1)}s</b></div>`).join(''));
   $('rowC').insertAdjacentHTML('beforeend',E.cuts.map((c,i)=>`<div class="blk cut${c.on===false?' off':''}" data-k="c" data-i="${i}" style="${pc(c.s,c.e)}" title="${WHY[c.why]||'Cut'} ${(c.e-c.s).toFixed(1)}s">${(c.e-c.s)/D*W>60?(WHY[c.why]||'Cut'):''}</div>`).join(''));
   $('rowO').insertAdjacentHTML('beforeend',E.overlays.map((o,i)=>`<div class="blk ov${(selOv&&o===curOv())?' sel':''}" data-k="o" data-i="${i}" style="${pc(o.s,o.e)}">${esc(o.file.split('/').pop())}</div>`).join(''));
 }
@@ -471,7 +479,7 @@ $('tl').addEventListener('pointerdown',e=>{
   const b=e.target.closest('.blk'),rc=$('tl').getBoundingClientRect(),D=dur(),t=(e.clientX-rc.left)/rc.width*D;
   if(!b){seek(t);drag={k:'seek',rc};$('tl').setPointerCapture(e.pointerId);return}
   const br=b.getBoundingClientRect(),x=e.clientX-br.left,obj=b.dataset.k==='c'?E.cuts[+b.dataset.i]:b.dataset.k==='t'?E.texts[+b.dataset.i]:E.overlays[+b.dataset.i];
-  const mode=x<9?'l':x>br.width-9?'r':(b.dataset.k!=='c'?'m':'click');
+  const ew=b.dataset.k==='t'?16:9,mode=x<ew?'l':x>br.width-ew?'r':(b.dataset.k!=='c'?'m':'click');
   drag={b,obj,k:b.dataset.k,i:+b.dataset.i,mode,x0:e.clientX,s0:obj.s,e0:obj.e,rc,moved:false};$('tl').setPointerCapture(e.pointerId);
 });
 $('tl').addEventListener('pointermove',e=>{if(!drag)return;const D=dur(),dt=(e.clientX-(drag.x0??e.clientX))/drag.rc.width*D;
@@ -483,12 +491,15 @@ $('tl').addEventListener('pointermove',e=>{if(!drag)return;const D=dur(),dt=(e.c
   else if(drag.mode==='m'){o.s=Math.max(0,Math.min(D-L,drag.s0+dt));o.e=o.s+L}
   o.s=+o.s.toFixed(3);o.e=+o.e.toFixed(3);
   drag.b.style.left=o.s/D*100+'%';drag.b.style.width=(o.e-o.s)/D*100+'%';
+  if(drag.k==='t'){const len=(outT(o.e)-outT(o.s)).toFixed(1)+'s',bb=drag.b.querySelector('b');if(bb)bb.textContent=len;const r=drag.b.getBoundingClientRect(),tp=$('tip');tp.textContent=(drag.mode==='m'?'Starts at '+fmt(outT(o.s),1):'Stays up '+len);tp.style.left=(drag.mode==='r'?r.right:drag.mode==='l'?r.left:r.left+r.width/2)+'px';tp.style.top=r.top+'px';tp.classList.remove('hide');txKey=''}
   seek(drag.mode==='r'?o.e:o.s);
 });
-$('tl').addEventListener('pointerup',()=>{if(!drag)return;const d=drag;drag=null;
+$('tl').addEventListener('pointerup',()=>{$('tip').classList.add('hide');if(!drag)return;const d=drag;drag=null;
   if(d.k==='seek')return;
   if(!d.moved){if(d.k==='c')toggle(d.i);else if(d.k==='t'){pickT(d.obj)}else{selOv=d.obj.file;seek(d.obj.s);ovList();timeline()}return}
   renderAll()});
+let zoom=1;function setZoom(z){const S=$('tlS'),c=(S.scrollLeft+S.clientWidth/2)/S.scrollWidth;zoom=Math.max(1,Math.min(12,z));$('tl').style.width=zoom*100+'%';timeline();drawWave();S.scrollLeft=c*S.scrollWidth-S.clientWidth/2}
+$('zIn').addEventListener('click',()=>setZoom(zoom*1.6));$('zOut').addEventListener('click',()=>setZoom(zoom/1.6));
 const ro=new ResizeObserver(()=>{if(E){timeline();drawWave()}});ro.observe($('tl'));
 
 let peaks=null;
@@ -537,7 +548,7 @@ function txList(){
   document.querySelectorAll('[data-ts]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ts===txStyle));
   document.querySelectorAll('[data-tz]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tz===txSize));
   if(selT&&document.activeElement!==$('txDur'))$('txDur').value=Math.round(outT(selT.e)-outT(selT.s));const s=!!selT;$('txAdd').classList.toggle('hide',s);['txMove','txAll','txLine','txDel','txNew'].forEach(id=>$(id).classList.toggle('hide',!s));
-  $('txhint').textContent=s?'Editing the selected text. Type to change it, or drag it up or down on the video.':'Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.'}
+  $('txhint').textContent=s?'Editing the selected text. Type to change it, drag it up or down on the video, or drag the white handles on its timeline bar to change how long it stays up.':'Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.'}
 $('txl').addEventListener('click',e=>{const b=e.target.closest('.ti');if(b)pickT(E.texts[+b.dataset.ti])});
 let txTyped=false,txT=null;$('txIn').addEventListener('focus',()=>txTyped=false);
 $('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
@@ -576,6 +587,7 @@ function tick(force){if(!E)return;const t=vid.currentTime;
   if(!vid.paused&&$('skip').checked){const e=inCut(t);if(e!=null){if(e>=dur()-.05){vid.pause();vid.currentTime=dur()-.01}else vid.currentTime=e;return}}
   $('tm').textContent=fmt(outT(t))+' / '+fmt(outT(dur()));
   $('ph').style.left=t/dur()*100+'%';
+  if(zoom>1&&!vid.paused&&!drag){const S=$('tlS'),x=t/dur()*S.scrollWidth;if(x<S.scrollLeft||x>S.scrollLeft+S.clientWidth-30)S.scrollLeft=x-40}
   if(!scrubbing){const p=outT(dur())?outT(t)/outT(dur()):0;$('scrub').value=Math.round(p*1000);$('scrub').style.setProperty('--p',p*100+'%')}
   for(const o of E.overlays){const el=o._el;if(!el)continue;const on=t>=o.s&&t<o.e;el.className='ovl '+(o.style==='pip'?'pip c-'+(o.corner||'tr'):'full');el.style.display=on?'block':'none';
     if(el.tagName==='VIDEO'){if(on){const want=t-o.s;if(Math.abs(el.currentTime-want)>.25)el.currentTime=want;if(vid.paused)el.pause();else if(el.paused)el.play().catch(()=>{})}else if(!el.paused)el.pause()}}
