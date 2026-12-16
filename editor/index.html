@@ -290,7 +290,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
     </div>
 
     <div class="pane chat off hide" id="chatBox" role="tabpanel">
-      <p class="hint">Type it like you'd say it: "cut the part where I say um", "move the second picture to the top right" or "put Stop scrolling in a black box for the first 3 seconds." Undo works if you don't like it.</p>
+      <p class="hint" id="chatHint">Type it like you'd say it: "cut the part where I say um", "move the second picture to the top right" or "put Stop scrolling in a black box for the first 3 seconds." Undo works if you don't like it.</p>
       <div class="log" id="log" aria-live="polite"></div>
       <form id="chatF"><textarea id="chatIn" rows="1" placeholder="What should Claude change?"></textarea><button class="pri" id="chatGo">Send</button></form>
     </div>
@@ -326,6 +326,8 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 <div class="dlg hide" id="dlg"><div class="in"><h3 id="dlgT"></h3><div id="dlgB"></div><p><button class="dk" id="dlgX">Got it</button></p></div></div>
 <script>
 {
+/* TEXT = the Text on screen tool. On for Sarah's own editor only; clients' editor (main branch) has it off. */
+const TEXT=true;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ext=n=>(n.match(/\.([a-z0-9]+)$/i)||[])[1]?.toLowerCase()||'';
@@ -337,6 +339,7 @@ const vid=$('vid');
 
 /* ---------- load from Claude ---------- */
 let db=null,assets=null,sample=null,saveT=null,remote={};
+if(!TEXT){[document.querySelector('[data-tab=text]'),$('rowT'),$('p-text')].forEach(x=>x.classList.add('hide'));$('chatHint').textContent='Type it like you\'d say it, like "cut the part where I say um" or "move the second picture to the top right." Undo works if you don\'t like it.'}
 async function boot(){
   let man=null;try{const r=await fetch('manifest.json',{cache:'no-store'});if(r.ok)man=await r.json()}catch(e){}
   videos=(man?.videos||[]);
@@ -366,8 +369,8 @@ async function openV(v){
   V=v;hist=[];selOv=null;V.ovs=[...(v.overlays||[])];
   let j=null;try{const r=await fetch(v.edit,{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
   E=j||{format:'tiktok-edit',version:1,source:v.name,duration:0,words:[],cuts:[],overlays:[]};
-  const rm=remote[v.id];if(rm&&rm.base===v.rev){if(rm.cuts)E.cuts=rm.cuts;if(rm.overlays)E.overlays=rm.overlays;if(rm.texts)E.texts=rm.texts;if(rm.added)V.ovs=[...V.ovs,...rm.added.map(a=>({...a,url:'/_blob/'+a.asset}))]}
-  E.words=E.words||[];E.cuts=E.cuts||[];E.texts=(E.texts||[]).map(x=>({style:'white',size:'m',y:.2,...x}));selT=null;E.overlays=(E.overlays||[]).map(o=>({style:'pip',corner:'tr',...o}));
+  const rm=remote[v.id];if(rm&&rm.base===v.rev){if(rm.cuts)E.cuts=rm.cuts;if(rm.overlays)E.overlays=rm.overlays;if(TEXT&&rm.texts)E.texts=rm.texts;if(rm.added)V.ovs=[...V.ovs,...rm.added.map(a=>({...a,url:'/_blob/'+a.asset}))]}
+  E.words=E.words||[];E.cuts=E.cuts||[];E.texts=(TEXT&&E.texts||[]).map(x=>({style:'white',size:'m',y:.2,...x}));selT=null;E.overlays=(E.overlays||[]).map(o=>({style:'pip',corner:'tr',...o}));
   for(const o of E.overlays){if(o.time==='output'){o.s=srcT(o.s);o.e=srcT(o.e)}o.time='source'}
   $('noedit').textContent='';
   $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
@@ -513,7 +516,7 @@ function drawWave(){const c=$('wave'),w=c.clientWidth,h=c.clientHeight;if(!w)ret
 /* ---------- text on screen (same maths as tools/text_overlay.py) ---------- */
 const TSIZE={s:41,m:48,l:55},TMAXW=.84*1080,TLH=1.18,TCAP=.71,TPADX=.32,TPADY=.13,TRAD=.2,TSTROKE=.1,TSTY=['white','black','outline'],SAFE_T=.12,SAFE_B=.74;
 let fontOK=false,txKey='',txBoxes=[],txJustDragged=false,txDrag=null,txStyle='white',txSize='m';
-try{const ff=new FontFace('TT Text','url(fonts/TikTokSans-SemiBold.ttf)');ff.load().then(f=>{document.fonts.add(f);fontOK=true;txKey='';if(E)tick(true)}).catch(()=>{})}catch(e){}
+if(TEXT)try{const ff=new FontFace('TT Text','url(fonts/TikTokSans-SemiBold.ttf)');ff.load().then(f=>{document.fonts.add(f);fontOK=true;txKey='';if(E)tick(true)}).catch(()=>{})}catch(e){}
 const tctx=$('txc').getContext('2d');
 function tLayout(x){const F=TSIZE[x.size]||48;tctx.font=`${F}px 'TT Text', Poppins, sans-serif`;const lines=[];
   for(const para of String(x.text||'').replace(/\r/g,'').split('\n')){let cur='';for(const w of para.split(' ')){const t=cur?cur+' '+w:w;if(cur&&tctx.measureText(t).width>TMAXW){lines.push(cur);cur=w}else cur=t}lines.push(cur)}
@@ -607,7 +610,7 @@ document.addEventListener('keydown',e=>{if(!E||$('ed').classList.contains('hide'
   if((e.key==='Backspace'||e.key==='Delete')&&selT){e.preventDefault();$('txDel').click()}});
 
 /* ---------- save ---------- */
-function payload(){return{base:V.rev,added:V.ovs.filter(f=>f.asset).map(({file,name,kind,asset})=>({file,name,kind,asset})),cuts:E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})),overlays:E.overlays.map(({_el,...r})=>({...r,time:'source'})),texts:E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y})),saved:new Date().toString()}}
+function payload(){return{base:V.rev,added:V.ovs.filter(f=>f.asset).map(({file,name,kind,asset})=>({file,name,kind,asset})),cuts:E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})),overlays:E.overlays.map(({_el,...r})=>({...r,time:'source'})),...(TEXT?{texts:E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y}))}:{}),saved:new Date().toString()}}
 function queueSave(){if(!db){$('msg').textContent='Changes stay on this page. Use Copy edits for Claude when you\'re done.';return}$('saved').textContent='Saving...';clearTimeout(saveT);saveT=setTimeout(()=>put({status:'editing'}),700)}
 let busy=Promise.resolve();
 function put(extra){const v=V,data={...payload(),...extra};busy=busy.then(async()=>{try{await db.doc('edits/'+v.id).set(data);remote[v.id]=data;$('saved').textContent='All changes saved';}catch(e){$('saved').textContent='Couldn\'t save. Try Copy edits for Claude.'}});return busy}
@@ -635,17 +638,16 @@ $('chatF').addEventListener('submit',async e=>{e.preventDefault();const text=$('
 - overlays: pictures shown on top of the video, {file,s,e,style,corner}. style "pip" is a small pop-up box, "full" covers the whole screen. corner is tl, tr, bl or br (top/bottom, left/right).
 - A word is removed when its middle falls inside a cut with on:true.
 Rules: keep cuts tight, with no dead air between sentences. When you cut words, cut from 0.04s after the end of the word before them to 0.04s before the start of the word after them. Never cut part of a word. To put something back, set on:false on the cut instead of deleting it. Keep everything the person did not ask to change exactly as it is. Only use overlay files from the list. If the request is unclear, change nothing and ask a short question.
-- texts: text on screen, {text,s,e,style,size,y}. style is "white" (black text on a white box), "black" (white text on a black box) or "outline" (white text with a black outline). size is s, m or l. y is where the middle of the text sits, 0 is the top of the screen and 1 the bottom (0.2 is the usual spot near the top). Use \n in text for a new line. Only black and white looks exist; if they ask for another colour, use the closest of the three and say so.
-If they ask for closed captions (every word on screen), set cuts, overlays and texts to null and tell them captions get added in TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts, overlays and texts to null and tell them to ask Claude in their regular Claude chat.
+${TEXT?`- texts: text on screen, {text,s,e,style,size,y}. style is "white" (black text on a white box), "black" (white text on a black box) or "outline" (white text with a black outline). size is s, m or l. y is where the middle of the text sits, 0 is the top of the screen and 1 the bottom (0.2 is the usual spot near the top). Use \\n in text for a new line. Only black and white looks exist; if they ask for another colour, use the closest of the three and say so.
+If they ask for closed captions (every word on screen), set cuts, overlays and texts to null and tell them captions get added in TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts, overlays and texts to null and tell them to ask Claude in their regular Claude chat.`:`If they ask for text on screen, a text hook or captions, set cuts and overlays to null and tell them those are left out on purpose: they add their text-on-screen hook and captions right inside TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.`}
 Overlay files: ${JSON.stringify(V.ovs.map(f=>({file:f.file,name:f.name,kind:f.kind})))}
 Transcript (index|start-end|word):
 ${words||'(no transcript)'}
 Current cuts: ${JSON.stringify(E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})))}
 Current overlays: ${JSON.stringify(E.overlays.map(({_el,time,...o})=>o))}
-Current texts: ${JSON.stringify(E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y})))}
-The video is paused at ${vid.currentTime.toFixed(2)}s (they may say "here" or "this part").
+${TEXT?'Current texts: '+JSON.stringify(E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y})))+'\n':''}The video is paused at ${vid.currentTime.toFixed(2)}s (they may say "here" or "this part").
 Their request: """${text}"""
-Reply with ONLY a JSON object: {"reply": "one or two short friendly sentences saying what you changed", "cuts": [full new list] or null, "overlays": [full new list] or null, "texts": [full new list] or null}`;
+Reply with ONLY a JSON object: {"reply": "one or two short friendly sentences saying what you changed", "cuts": [full new list] or null, "overlays": [full new list] or null${TEXT?', "texts": [full new list] or null':''}}`;
   try{const r=await sample.json(prompt,{cache:false});
     const changed=r&&(Array.isArray(r.cuts)||Array.isArray(r.overlays)||Array.isArray(r.texts));
     if(changed){snap();if(Array.isArray(r.cuts))E.cuts=cleanCuts(r.cuts);if(Array.isArray(r.overlays))E.overlays=cleanOvs(r.overlays);if(Array.isArray(r.texts)){E.texts=cleanTexts(r.texts);selT=null}ovEls();renderAll()}
