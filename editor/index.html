@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.6-text">
+<meta name="tte-version" content="1.0.7-text">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -510,7 +510,7 @@ function drawWave(){const c=$('wave'),w=c.clientWidth,h=c.clientHeight;if(!w)ret
 
 
 /* ---------- text on screen (same maths as tools/text_overlay.py) ---------- */
-const TSIZE={s:41,m:48,l:55},TMAXW=.84*1080,TLH=1.18,TCAP=.71,TPADX=.32,TPADY=.13,TRAD=.2,TSTROKE=.1,TSTY=['white','black','outline'];
+const TSIZE={s:41,m:48,l:55},TMAXW=.84*1080,TLH=1.18,TCAP=.71,TPADX=.32,TPADY=.13,TRAD=.2,TSTROKE=.1,TSTY=['white','black','outline'],SAFE_T=.12,SAFE_B=.74;
 let fontOK=false,txKey='',txBoxes=[],txJustDragged=false,txDrag=null,txStyle='white',txSize='m';
 try{const ff=new FontFace('TT Text','url(fonts/TikTokSans-SemiBold.ttf)');ff.load().then(f=>{document.fonts.add(f);fontOK=true;txKey='';if(E)tick(true)}).catch(()=>{})}catch(e){}
 const tctx=$('txc').getContext('2d');
@@ -521,7 +521,7 @@ function tLayout(x){const F=TSIZE[x.size]||48;tctx.font=`${F}px 'TT Text', Poppi
   return{F,lines:lines.map((t,i)=>({t:t.trim(),w:tctx.measureText(t.trim()).width,y0:top+i*lh,y1:top+(i+1)*lh,base:top+i*lh+lh/2+TCAP*F/2}))}}
 function rr(x0,y0,x1,y1,r){tctx.beginPath();tctx.moveTo(x0+r,y0);tctx.arcTo(x1,y0,x1,y1,r);tctx.arcTo(x1,y1,x0,y1,r);tctx.arcTo(x0,y1,x0,y0,r);tctx.arcTo(x0,y0,x1,y0,r);tctx.closePath()}
 function drawTexts(t){const on=E.texts.filter(x=>t>=x.s&&t<x.e&&String(x.text).trim());
-  const key=fontOK+'|'+vid.paused+'|'+on.map(x=>[x.text,x.style,x.size,x.y,x===selT].join('~')).join('|');if(key===txKey)return;txKey=key;
+  const key=fontOK+'|'+vid.paused+'|'+!!txDrag+'|'+on.map(x=>[x.text,x.style,x.size,x.y,x===selT].join('~')).join('|');if(key===txKey)return;txKey=key;
   tctx.clearRect(0,0,1080,1920);txBoxes=[];
   for(const x of on){const L=tLayout(x),F=L.F,ls=L.lines;if(!ls.length)continue;const cx=540,bw=Math.max(...ls.map(l=>l.w));
     const px=TPADX*F,py=TPADY*F,b=[cx-bw/2-px,ls[0].y0-py,cx+bw/2+px,ls[ls.length-1].y1+py];txBoxes.push({x,b});
@@ -531,7 +531,13 @@ function drawTexts(t){const on=E.texts.filter(x=>t>=x.s&&t<x.e&&String(x.text).t
       if(x.style==='outline'){tctx.lineJoin='round';tctx.lineWidth=2*Math.max(2,Math.round(TSTROKE*F));tctx.strokeStyle='#000';tctx.strokeText(l.t,cx,l.base);tctx.fillStyle='#fff'}
       else tctx.fillStyle=x.style==='black'?'#fff':'#000';
       tctx.fillText(l.t,cx,l.base)}
-    if(x===selT&&vid.paused){tctx.setLineDash([14,10]);tctx.lineWidth=4;tctx.strokeStyle='#e5624c';tctx.strokeRect(b[0]-10,b[1]-10,b[2]-b[0]+20,b[3]-b[1]+20);tctx.setLineDash([])}}}
+    if(x===selT&&vid.paused){tctx.setLineDash([14,10]);tctx.lineWidth=4;tctx.strokeStyle='#e5624c';tctx.strokeRect(b[0]-10,b[1]-10,b[2]-b[0]+20,b[3]-b[1]+20);tctx.setLineDash([])}
+    if(txDrag&&txDrag.x===x)safeLines(b)}}
+/* while dragging, show a line when the text goes where TikTok's buttons or caption would cover it */
+function safeLines(b){const hits=[];if(b[1]<SAFE_T*1920)hits.push([SAFE_T*1920,'Text above this line gets covered in TikTok',48]);if(b[3]>SAFE_B*1920)hits.push([SAFE_B*1920,'Text below this line gets covered in TikTok',-18]);if(!hits.length)return;
+  tctx.save();tctx.setLineDash([22,14]);tctx.lineWidth=5;tctx.strokeStyle='#e5624c';tctx.font="600 30px Poppins, sans-serif";tctx.textAlign='left';tctx.textBaseline='alphabetic';
+  for(const[yy,lab,dy]of hits){tctx.beginPath();tctx.moveTo(0,yy);tctx.lineTo(1080,yy);tctx.stroke();const tw=tctx.measureText(lab).width;tctx.fillStyle='#e5624c';rr(14,yy+dy-32,40+tw,yy+dy+10,20);tctx.fill();tctx.fillStyle='#fff';tctx.fillText(lab,27,yy+dy)}
+  tctx.restore()}
 function txHit(e){const r=$('txc').getBoundingClientRect(),X=(e.clientX-r.left)/r.width*1080,Y=(e.clientY-r.top)/r.height*1920;
   for(let i=txBoxes.length-1;i>=0;i--){const b=txBoxes[i].b;if(X>=b[0]-12&&X<=b[2]+12&&Y>=b[1]-12&&Y<=b[3]+12)return{...txBoxes[i],Y,r}}return null}
 $('frame').addEventListener('pointerdown',e=>{if(!E||e.target.closest('.vctl,.big'))return;const h=txHit(e);if(!h)return;
@@ -539,7 +545,7 @@ $('frame').addEventListener('pointerdown',e=>{if(!E||e.target.closest('.vctl,.bi
 $('frame').addEventListener('pointermove',e=>{if(!txDrag){if(E)$('frame').classList.toggle('txdrag',!!txHit(e));return}
   const Y=(e.clientY-txDrag.r.top)/txDrag.r.height*1920;if(!txDrag.moved&&Math.abs(Y-txDrag.Y0)<8)return;if(!txDrag.moved){snap();txDrag.moved=true}
   txDrag.x.y=+Math.min(.95,Math.max(.05,txDrag.y0+(Y-txDrag.Y0)/1920)).toFixed(4);txKey='';tick(true)});
-const endTx=()=>{if(!txDrag)return;txJustDragged=true;setTimeout(()=>txJustDragged=false,300);txDrag=null;queueSave()};
+const endTx=()=>{if(!txDrag)return;txJustDragged=true;setTimeout(()=>txJustDragged=false,300);txDrag=null;txKey='';tick(true);queueSave()};
 $('frame').addEventListener('pointerup',endTx);$('frame').addEventListener('pointercancel',endTx);
 function pickT(x,noSeek){selT=x;if(x)showTab('text');if(x){txStyle=x.style;txSize=x.size;$('txIn').value=x.text;if(!noSeek&&!(vid.currentTime>=x.s&&vid.currentTime<x.e))seek(x.s)}txList();timeline();txKey='';tick(true)}
 function txList(){
@@ -547,7 +553,7 @@ function txList(){
   document.querySelectorAll('[data-ts]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ts===txStyle));
   document.querySelectorAll('[data-tz]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tz===txSize));
   if(selT&&document.activeElement!==$('txDur'))$('txDur').value=Math.round(outT(selT.e)-outT(selT.s));const s=!!selT;$('txAdd').classList.toggle('hide',s);['txMove','txAll','txLine','txDel','txNew'].forEach(id=>$(id).classList.toggle('hide',!s));
-  $('txhint').textContent=s?'Editing the coral-outlined text. Type to change it, or drag it up or down on the video.':'Type your text, pick a look, then click Add. Drag the text on the video to move it up or down.'}
+  $('txhint').textContent=s?'Editing the coral-outlined text. Type to change it, drag it up or down on the video, or press Delete to remove it.':'Type your text, pick a look, then click Add. Drag the text on the video to move it up or down.'}
 $('txl').addEventListener('click',e=>{const b=e.target.closest('.ti');if(b)pickT(E.texts[+b.dataset.ti])});
 let txTyped=false,txT=null;$('txIn').addEventListener('focus',()=>txTyped=false);
 $('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
@@ -596,7 +602,8 @@ function tick(force){if(!E)return;const t=vid.currentTime;
 }
 document.addEventListener('keydown',e=>{if(!E||$('ed').classList.contains('hide'))return;if(e.target.closest('input,select,textarea'))return;
   if(e.code==='Space'&&!e.target.closest('button')){e.preventDefault();vid.paused?vid.play().catch(()=>{}):vid.pause()}
-  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo()}});
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo()}
+  if((e.key==='Backspace'||e.key==='Delete')&&selT){e.preventDefault();$('txDel').click()}});
 
 /* ---------- save ---------- */
 function payload(){return{base:V.rev,added:V.ovs.filter(f=>f.asset).map(({file,name,kind,asset})=>({file,name,kind,asset})),cuts:E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})),overlays:E.overlays.map(({_el,...r})=>({...r,time:'source'})),texts:E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y})),saved:new Date().toString()}}
