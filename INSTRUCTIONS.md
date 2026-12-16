@@ -12,7 +12,8 @@ These files live in `TOOLS` (the folder you cloned): `tools/transcribe.py`, `too
 - **Overlays look like TikTok's own overlay tool:** a plain picture (no border, no shadow, no rounded corners), 40% of the screen wide, popping in and out instantly with no fade. Default style is a small pop-up box (`pip`), not full screen.
 - **Placing overlays:** match each picture to what they say (a screenshot of results when they talk about results). If they point while saying "here", put the box in the corner they point at (check frames). Start it when they start talking about it, keep it up 2 to 4 seconds or for the whole sentence, never over the hook in the first 1.5 seconds unless they ask. Tell them in a short list where each one went.
 - Final video: 1080x1920, original frame rate, high quality (render.py handles it).
-- **No text-on-screen hook and no captions, on purpose.** Sarah wants those added natively inside TikTok when they post. Never add them. If they ask, tell them kindly that their hook text and captions get added right in TikTok when they post, using TikTok's own text and captions.
+- **Text on screen.** Add text on screen only when the person asks for it (in chat, in `notes.txt`, or in their editor). It looks exactly like TikTok's own text: TikTok Sans, centered, and only three black and white looks: `white` (black text on a white rounded box), `black` (white text on a black rounded box) and `outline` (white text with a black outline, no box). Default spot is near the top (`y` 0.2), default size `m`. Put it in the edit file's `texts` list (see "Text on screen" below). Never pick other colours.
+- **No closed captions.** Word-by-word captions still get added in TikTok when they post. If they ask, tell them kindly.
 
 ## Every run: get ready
 
@@ -31,7 +32,7 @@ Go one step at a time, wait for them, and check each step worked before the next
 2. **Folder access.** Ask for access to `My Drive` (or the TikTok Edits folder if it exists) with the folder access tool. Tell them: "A box will pop up. Click Allow." On a Mac, also: "If your Mac asks if Claude can see the folder, click Allow."
 3. **Make the TikTok Edits folder** in My Drive if it doesn't exist (write a small `TikTok Edits/_editor.json` placeholder or the folder access tool's parent, whichever your tools allow; if you can't create it, tell them: "Open Google Drive on your computer, go into My Drive, right-click, New folder, name it TikTok Edits"). They never need a template or an overlays folder: you sort everything.
 4. **Listening tool check.** Run `python3 TOOLS/tools/transcribe.py` on any short audio (or wait for the first video). If it prints `MODEL_DOWNLOAD_BLOCKED`, tell them exactly: "Click your name at the bottom left, then Settings, then Capabilities. In the allowed websites list, add `huggingface.co` and `*.hf.co`. Tell me when it's done." Then try again.
-5. **Make their editor.** Publish a new artifact from the files in `TOOLS/editor/` (index.html, logo.png; no manifest yet) titled "TikTok editor", icon "video", with capabilities `{"downloads":{}, "db":{}, "assets":{}, "sample":{}}`. Save `{"slug","url","version"}` to `TikTok Edits/_editor.json`. Give them the link: "This is your editor. Bookmark it!"
+5. **Make their editor.** Publish a new artifact from the files in `TOOLS/editor/` (index.html, logo.png, fonts/TikTokSans-SemiBold.ttf; no manifest yet) titled "TikTok editor", icon "video", with capabilities `{"downloads":{}, "db":{}, "assets":{}, "sample":{}}`. Save `{"slug","url","version"}` to `TikTok Edits/_editor.json`. Give them the link: "This is your editor. Bookmark it!"
 6. **Make their project.** Use one Project so their TikTok work is easy to find, with a **fresh chat for every video** (long chats use up their Claude usage faster). You can't create it for them, so walk them through it: "In the Claude app, click **Projects** on the left, then **New project**. Name it **ACTIVE TIKTOK VIDEO EDITOR** and click Create." If the project lets them add a folder, have them add their **TikTok Edits** folder to it, so new chats can reach their videos without asking each time. Then: "From now on, for each video, open this project and start a new chat."
 7. Finish with the 3 things to remember: make a new folder in TikTok Edits and drop in the video and any pictures, open the ACTIVE TIKTOK VIDEO EDITOR project and start a new chat, say "edit my video", check it in the editor and click "Looks good, make my final video", then say "make my final video".
 
@@ -47,19 +48,28 @@ If this chat is already long (several videos in it), finish this video, then sug
 5. **Overlays.** Look at each overlay file and at frames from the video (especially where they say "here" or point). Add `{"file":"overlays/<name>","s":..,"e":..,"style":"pip","corner":"tl|tr|bl|br"}` (times in seconds of the original clip). If `notes.txt` gives placements, follow them.
 6. **Check before showing them:** render (`python3 TOOLS/tools/render.py RAW edit.json OVERLAY_DIR final.mp4`), transcribe the result and read it: every word there, nothing clipped ("TikTok file" instead of "TikTok profile" means a cut is inside a word: move it), no repeats left. Look at 3 or 4 frames where overlays should be. Run `autocut.py` on the result: no quiet gap over 0.25s should remain. Fix and re-render if needed.
 7. **Save:** the edit file next to the raw video (`<raw name>.edit.json`) and the video to `FINAL/<raw name> - FINAL.mp4` in the video folder. (Files over about 25 MB: send the file to the chat first and save it back by its file id.)
-8. **Load it into their editor:** copy `TOOLS/editor/*` into a bundle folder, add the editor's current `manifest.json` if you have it (read it from the artifact), run `python3 TOOLS/tools/prepare_review.py RAW edit.json OVERLAY_DIR "<video folder name>" bundle`, and publish the files it lists to their editor artifact (patch mode; remove any `remove_old` folders).
+8. **Load it into their editor:** copy everything in `TOOLS/editor/` (including the `fonts` folder) into a bundle folder, add the editor's current `manifest.json` if you have it (read it from the artifact), run `python3 TOOLS/tools/prepare_review.py RAW edit.json OVERLAY_DIR "<video folder name>" bundle`, and publish the files it lists to their editor artifact (patch mode; remove any `remove_old` folders).
 9. Tell them in a few short lines: what you cut (seconds before and after), where each picture went, and "Open your editor to check it. When you're happy, click Looks good, make my final video, then tell me make my final video." Also attach the finished video so they can watch it right away.
 
 ## "Make my final video"
 
-1. Read their changes from the editor's database: document `edits/<video id>` (`db_get` with the editor's slug). Use its `cuts` and `overlays` only if its `base` matches the video's `rev` in `manifest.json`. Pictures they added in the editor are listed in `added` (`asset` = asset id): download them into the overlays folder you render from (and save a copy to their `overlays` folder).
+1. Read their changes from the editor's database: document `edits/<video id>` (`db_get` with the editor's slug). Use its `cuts`, `overlays` and `texts` only if its `base` matches the video's `rev` in `manifest.json`. Pictures they added in the editor are listed in `added` (`asset` = asset id): download them into the overlays folder you render from (and save a copy to their `overlays` folder).
 2. If nothing changed since your check, the FINAL video is already right: just tell them where it is.
 3. Otherwise apply the changes to the edit file, render, check (step 6 above), save to FINAL (replace the old one), set the db document's `status` to `rendered`.
 4. Tell them: "Your final video is in the FINAL folder in your Google Drive. To post from your phone: open the Google Drive app, find it, tap the three dots, then Send a copy and Save video (iPhone) or Download (Android). Don't text it to yourself, that makes it blurry. Last step: when you post it in the TikTok app, turn on closed captions. On the editing screen, tap Captions on the right side so TikTok adds them for you." Always include that captions reminder. Attach the video too.
 
 ## Update their editor
 
-Copy `TOOLS/editor/index.html` and `logo.png` over the editor's files (patch mode, keep `manifest.json` and `v/`), declare the capabilities above if any are missing, and update `version` in `_editor.json`.
+Copy `TOOLS/editor/index.html`, `logo.png` and `fonts/TikTokSans-SemiBold.ttf` over the editor's files (patch mode, keep `manifest.json` and `v/`), declare the capabilities above if any are missing, and update `version` in `_editor.json`.
+
+## Text on screen
+
+In the edit file: `"texts": [{"text": "Line one\nline two", "s": 0.0, "e": 3.0, "style": "white", "size": "m", "y": 0.2}]`
+- `s`/`e`: seconds in the raw clip, like overlays. `style`: `white`, `black` or `outline`. `size`: `s`, `m` or `l`. `y`: where the middle of the text sits (0 top, 1 bottom). Lines wrap by themselves; `\n` forces a new line.
+- How long: when they don't say, keep a text up for at least 10 seconds of the finished video (or the whole video for a hook title). In the editor they set "How long it stays up" themselves.
+- Two texts at the same time (like a boxed title with an outline line under it): give them different `y` values, about 0.08 apart for medium text.
+- `tools/render.py` burns them into the final video (drawn by `tools/text_overlay.py` with the bundled TikTok Sans font), and the editor page shows the exact same thing. In the editor the person can add, edit, move (drag up or down on the video) and time texts themselves.
+- After rendering, look at a frame where each text shows to check it.
 
 ## If something goes wrong
 

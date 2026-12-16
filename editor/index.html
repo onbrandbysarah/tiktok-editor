@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.6">
+<meta name="tte-version" content="1.0.9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -326,8 +326,8 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 <div class="dlg hide" id="dlg"><div class="in"><h3 id="dlgT"></h3><div id="dlgB"></div><p><button class="dk" id="dlgX">Got it</button></p></div></div>
 <script>
 {
-/* TEXT = the Text on screen tool. On for Sarah's own editor only; clients' editor (main branch) has it off. */
-const TEXT=false;
+/* TEXT = the Text on screen tool (on for everyone since 1.0.9; set false to hide it) */
+const TEXT=true;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ext=n=>(n.match(/\.([a-z0-9]+)$/i)||[])[1]?.toLowerCase()||'';
