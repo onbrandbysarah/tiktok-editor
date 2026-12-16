@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.5-text">
+<meta name="tte-version" content="1.0.6-text">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -28,20 +28,27 @@ h1,h2,h3{line-height:1.1;margin:0;font-weight:600}
 <body>
 
 <style>
-.top{background:var(--mid);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.top h1{font-size:20px;flex:1;display:flex;align-items:center;gap:10px}
-.top h1 .logo{height:46px;width:auto;flex:none}
-.top h1 #ttl{font-size:16px;font-weight:500;padding-left:12px;border-left:1px solid #ffffff55}
+.top{background:var(--mid);color:#fff;padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:15}
+.top .brand{display:flex;align-items:center;gap:12px;flex:1;min-width:200px}
+.top .logo{height:40px;width:auto;flex:none}
+.top #ttl{font-size:16px;font-weight:500;padding-left:12px;border-left:1px solid #ffffff55;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .top button{background:transparent;color:#fff;border-color:#ffffff55}
+.top button.pri{background:var(--coral);border-color:var(--coral)}
+.act{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#saved{font-size:13px;color:#cfe3e2}
 label.btn{display:inline-flex;align-items:center;min-height:44px;padding:9px 18px;border-radius:999px;background:var(--coral);color:#fff;font-weight:500;cursor:pointer}
 label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 </style>
 <header class="top">
-  <h1><img src="logo.png" alt="Online Business 'Tok" class="logo"><span id="ttl">TikTok editor</span></h1>
+  <div class="brand"><img src="logo.png" alt="Online Business 'Tok" class="logo"><span id="ttl">TikTok editor</span></div>
   <button id="back" class="hide">All videos</button>
-  <span id="saved" style="font-size:13px;color:#cfe3e2"></span>
+  <div class="act hide" id="act">
+    <span id="saved"></span>
+    <button id="undo">Undo</button>
+    <button id="copy" class="hide">Copy edits for Claude</button>
+    <button id="save" class="pri">Looks good, make my final video</button>
+  </div>
 </header>
-
 <style>
 .hero{background:var(--mid);color:#fff;padding:40px 20px 56px}
 .hero .in{max-width:1180px;margin:auto;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:40px;align-items:center}
@@ -95,10 +102,10 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 </section>
 
 <style>
-.ed{max-width:1280px;margin:auto;padding:20px 20px 32px;display:grid;grid-template-columns:minmax(260px,380px) minmax(0,1fr);gap:24px}
-.ed h2{font-size:24px;margin-bottom:4px;overflow-wrap:anywhere}
-.stage{position:sticky;top:12px;align-self:start}
-.frame{position:relative;aspect-ratio:9/16;background:#000;border-radius:20px;overflow:hidden;max-height:72vh;margin:auto}
+.ed{max-width:1320px;margin:auto;padding:18px 20px 24px;display:grid;grid-template-columns:minmax(260px,360px) minmax(0,1fr);gap:20px}
+.hint{font-size:13px;color:var(--soft);margin:0 0 12px;line-height:1.5}
+.stage{align-self:start}
+.frame{position:relative;aspect-ratio:9/16;background:#000;border-radius:20px;overflow:hidden;max-height:min(66vh,640px);margin:auto}
 .frame video.main{width:100%;height:100%;object-fit:contain;display:block}
 .frame .ovl{position:absolute;display:none;z-index:2}
 .ovl.full{inset:0;width:100%;height:100%;object-fit:cover}
@@ -112,7 +119,6 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 #scrub::-moz-range-progress{height:6px;border-radius:3px;background:var(--coral)}
 #scrub::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--coral);border:3px solid #fff;box-shadow:0 1px 4px #0004;margin-top:-8px}
 #scrub::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--coral);border:3px solid #fff;box-shadow:0 1px 4px #0004}
-.ctl{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
 .vctl{position:absolute;left:0;right:0;bottom:0;z-index:5;padding:40px 14px 8px;background:linear-gradient(transparent,#000000b0);color:#fff;transition:opacity .25s}
 .vrow{display:flex;align-items:center;gap:10px}
 .vctl .tm{font-variant-numeric:tabular-nums;font-weight:500;font-size:14px;text-shadow:0 1px 2px #0008}
@@ -123,52 +129,26 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .frame.idle{cursor:none}
 .frame video.main{cursor:pointer}
 .play{width:52px;height:52px;padding:0;display:grid;place-items:center;background:var(--mid);color:#fff;border:0}
-.ctl .tog{font-size:13px}
-.tog{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--soft);cursor:pointer}
-.tog input{width:20px;height:20px;accent-color:var(--coral)}
-.side{display:grid;gap:20px;align-content:start}
-.box{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
-.box h3{font-size:17px;margin-bottom:4px}
-.box .hint{font-size:13px;color:var(--soft);margin:0 0 12px}
-.native{margin-top:10px;padding:12px 14px;border-radius:14px;background:var(--pink);font-size:14px;line-height:1.5}
-.native b{color:var(--coral)}
-.stats{display:flex;gap:22px;flex-wrap:wrap;margin:8px 0 4px}
-.stats div{font-size:13px;color:var(--soft)}
-.stats b{display:block;font-size:26px;color:var(--ink);font-weight:600;line-height:1.1}
-.stats b.c{color:var(--coral)}
-@media(max-width:820px){.ed{grid-template-columns:1fr}.stage{position:static}.frame{max-height:62vh}}
-</style>
-<main id="ed" class="ed hide">
-  <div class="stage">
-    <div class="frame" id="frame"><video class="main" id="vid" playsinline preload="auto"></video><canvas class="txc" id="txc" width="1080" height="1920" aria-hidden="true"></canvas>
-      <button class="big" id="bigp" aria-label="Play"><svg width="34" height="34" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5l11 6.5-11 6.5z" fill="currentColor"/></svg></button>
-      <div class="vctl" id="vctl">
-        <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Drag to move through the video">
-        <div class="vrow">
-          <button class="play" id="playb" aria-label="Play"><svg id="pi" width="20" height="20" viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg></button>
-          <span class="tm" id="tm">0:00.0 / 0:00.0</span>
-        </div>
-      </div>
-    </div>
-    <div class="ctl"><label class="tog"><input type="checkbox" id="skip" checked>Skip cuts (turn off to hear what was cut)</label></div>
-  </div>
-  <div class="side">
-    <div>
-      <h2 id="vname"></h2>
-      <div class="stats">
-        <div><b id="sOrig">0:00</b>original</div>
-        <div><b id="sFin" class="c">0:00</b>after cuts</div>
-        <div><b id="sCuts">0</b>cuts</div>
-        <div><b id="sOv">0</b>overlays</div>
-        <div><b id="sTx">0</b>texts</div>
-      </div>
-      <p class="hint" id="noedit" style="color:var(--coral)"></p>
-      <div class="native"><b>Text on screen is in the Text on screen box below.</b> It looks just like TikTok's own text. Closed captions still get added in TikTok when you post.</div>
-    </div>
+.tog{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);cursor:pointer}
+.tog input{width:18px;height:18px;accent-color:var(--coral)}
+.under{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--soft)}
+.under b{font-size:18px;color:var(--coral);font-weight:600}
+.under .orig{white-space:nowrap}
+#msg{font-size:13px;color:var(--soft);margin:6px 0 0}
+#noedit{color:var(--coral);margin:4px 0 0}
+#noedit:empty{display:none}
 
-<style>
-.chat .log{display:grid;gap:8px;max-height:260px;overflow:auto;margin-bottom:10px}
-.chat .log:empty{display:none}
+.side{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;min-height:420px}
+.tabs{display:flex;gap:4px;padding:8px 8px 0;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+.tabs button{border:0;border-radius:12px 12px 0 0;background:transparent;color:var(--soft);padding:10px 16px;display:flex;align-items:center;gap:8px;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button:hover{color:var(--ink);background:var(--bg)}
+.tabs button[aria-selected=true]{color:var(--mid);font-weight:600;border-bottom-color:var(--coral)}
+.tabs .n{font-size:12px;font-weight:600;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--mid)}
+.tabs button[aria-selected=true] .n{background:var(--coral);color:#fff}
+.pane{flex:1;min-height:0;overflow:auto;padding:16px 18px 18px;display:flex;flex-direction:column}
+.pane.off{display:none}
+
+.chat .log{display:grid;gap:8px;align-content:start;flex:1;overflow:auto;margin-bottom:10px;min-height:60px}
 .bub{padding:8px 12px;border-radius:14px;font-size:14px;max-width:88%;white-space:pre-wrap}
 .bub.me{justify-self:end;background:var(--mid);color:#fff;border-bottom-right-radius:4px}
 .bub.cl{justify-self:start;background:var(--wash);border-bottom-left-radius:4px}
@@ -176,16 +156,8 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .chat form{display:flex;gap:8px;align-items:flex-end}
 .chat textarea{flex:1;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;resize:none;min-height:46px;max-height:120px;background:var(--bg)}
 .chat textarea:focus-visible{outline:3px solid var(--coral);outline-offset:1px}
-</style>
-    <section class="box chat hide" id="chatBox">
-      <h3>Tell Claude what to change</h3>
-      <p class="hint">Type it like you'd say it, like "cut the part where I say um", "move the second picture to the top right" or "put Stop scrolling in a black box for the first 3 seconds." Undo works if you don't like it.</p>
-      <div class="log" id="log" aria-live="polite"></div>
-      <form id="chatF"><textarea id="chatIn" rows="1" placeholder="What should Claude change?"></textarea><button class="pri" id="chatGo">Send</button></form>
-    </section>
 
-<style>
-.txt{line-height:2.1;font-size:16px;max-height:340px;overflow:auto;padding-right:6px}
+.txt{line-height:2.1;font-size:16px;flex:1;overflow:auto;padding-right:6px}
 .w{cursor:pointer;border-radius:5px;padding:1px 2px}
 .w:hover{background:var(--wash)}
 .w.x{color:var(--coral);text-decoration:line-through;opacity:.75;background:var(--pink)}
@@ -194,17 +166,9 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .chip.off{background:transparent;color:var(--coral);border-style:dashed}
 .selbar{position:fixed;z-index:20;display:flex;gap:8px;background:var(--mid);padding:6px;border-radius:999px;box-shadow:0 10px 30px #0005}
 .selbar button{border:0;min-height:38px;padding:6px 14px}
-</style>
-    <section class="box">
-      <h3>Transcript</h3>
-      <p class="hint">Coral means cut. Click a coral chip or crossed-out word to put it back. Highlight words to cut them. Click any word to jump there.</p>
-      <div class="txt" id="tr"></div>
-    </section>
-    <div class="selbar hide" id="selbar"><button class="pri" id="cutSel">Cut these words</button><button id="ovSel">Put an overlay here</button></div>
 
-<style>
 .ovs{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:12px}
-.oc{border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg);padding:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;border-radius:14px;min-height:0}
+.oc{border:2px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg);padding:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;min-height:0}
 .oc.sel{border-color:var(--coral)}
 .oc .im{aspect-ratio:1;background:#0b2a2c center/cover no-repeat}
 .oc span{font-size:12px;padding:6px 8px;overflow-wrap:anywhere;line-height:1.3}
@@ -213,63 +177,40 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .btn2.pri{background:var(--coral);border-color:var(--coral);color:#fff}
 .btn2 input{position:absolute;opacity:0;width:1px;height:1px}
 .btn2:focus-within{outline:3px solid var(--coral);outline-offset:2px}
-.opt{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:12px}
+.opt{margin-top:16px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:14px}
 .seg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg button{min-height:40px;padding:7px 14px}
 .seg button[aria-pressed=true]{background:var(--mid);color:#fff;border-color:var(--mid)}
-.seg .lbl{font-size:13px;color:var(--soft);width:100%}
-</style>
-    <section class="box">
-      <h3>Overlays</h3>
-      <p class="hint" id="ovhint">Pick a picture to move it, change its spot, replace it or delete it. Add new ones with the button below.</p>
-      <div class="ovs" id="ovs"></div>
-      <div class="seg" id="addRow" style="margin-top:14px"><label class="btn2 pri"><input type="file" id="addF" accept="image/*,video/*">Add a picture or video</label><span class="hint" id="upMsg" style="margin:0"></span></div>
-      <div class="opt hide" id="opt">
-        <div class="seg"><span class="lbl">Style</span><button data-st="full">Full screen</button><button data-st="pip">Picture in picture</button></div>
-        <div class="seg" id="corners"><span class="lbl">Corner</span><button data-c="tl">Top left</button><button data-c="tr">Top right</button><button data-c="bl">Bottom left</button><button data-c="br">Bottom right</button></div>
-        <div class="seg"><button id="ovAdd" class="dk">Place at the playhead</button><label class="btn2" id="repL"><input type="file" id="repF" accept="image/*,video/*">Replace</label><button id="ovDel">Delete from video</button></div>
-      </div>
-    </section>
+.seg .lbl{font-size:13px;font-weight:600;color:var(--ink);width:64px;flex:none}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 
-<style>
-.txl{display:grid;gap:8px;margin-bottom:12px}
+.txl{display:grid;gap:8px;margin-bottom:14px}
 .txl:empty{display:none}
 .ti{display:flex;align-items:center;gap:10px;text-align:left;border-radius:14px;padding:8px 12px;border:2px solid var(--line);background:var(--bg);min-height:44px}
 .ti.sel{border-color:var(--coral)}
 .ti .sw{flex:none}
 .ti span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 .ti i{font-style:normal;font-size:12px;color:var(--soft);flex:none}
-#txIn{width:100%;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;resize:vertical;min-height:70px;background:var(--bg)}
+#txIn{width:100%;font:inherit;font-size:16px;border:1px solid var(--line);border-radius:14px;padding:10px 12px;resize:vertical;min-height:64px;background:var(--bg)}
 #txIn:focus-visible{outline:3px solid var(--coral);outline-offset:1px}
-.sw{display:inline-grid;place-items:center;width:38px;height:26px;border-radius:7px;font:600 14px/1 'TT Text',Poppins,sans-serif;background:#7d8a88}
+#txDur{width:72px;height:40px;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px;background:var(--bg)}
+.sw{display:inline-grid;place-items:center;width:34px;height:24px;border-radius:7px;font:600 13px/1 'TT Text',Poppins,sans-serif;background:#7d8a88}
 .sw.white{background:#fff;color:#000;box-shadow:inset 0 0 0 1px #0003}
 .sw.black{background:#000;color:#fff}
 .sw.outline{color:#fff;-webkit-text-stroke:1.4px #000;paint-order:stroke fill;background:#9aa6a4}
-.seg button .sw{margin-right:8px;pointer-events:none}
-</style>
-    <section class="box">
-      <h3>Text on screen</h3>
-      <p class="hint" id="txhint">Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.</p>
-      <div class="txl" id="txl"></div>
-      <textarea id="txIn" rows="2" placeholder="Type your text here. Press Enter for a new line."></textarea>
-      <div class="opt" style="border-top:0;padding-top:4px;margin-top:8px">
-        <div class="seg" id="txSt"><span class="lbl">Look</span><button data-ts="white"><span class="sw white">Aa</span>White box</button><button data-ts="black"><span class="sw black">Aa</span>Black box</button><button data-ts="outline"><span class="sw outline">Aa</span>Outline</button></div>
-        <div class="seg" id="txSz"><span class="lbl">Size</span><button data-tz="s">Small</button><button data-tz="m">Medium</button><button data-tz="l">Large</button></div>
-        <div class="seg"><span class="lbl">How long it stays up</span><label class="tog" style="color:var(--ink)"><input type="number" id="txDur" min="1" max="600" step="1" value="10" style="width:84px;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px;background:var(--bg)"> seconds</label><span class="hint" style="margin:0">We recommend at least 10.</span></div>
-        <div class="seg"><button id="txAdd" class="pri">Add at the playhead</button><button id="txMove" class="hide">Move to the playhead</button><button id="txAll" class="hide">Show the whole video</button><button id="txLine" class="hide dk">Add a line under it</button><button id="txDel" class="hide">Delete</button><button id="txNew" class="hide">New text</button></div>
-      </div>
-    </section>
-  </div>
+.seg button .sw{margin-right:6px;pointer-events:none}
 
-<style>
-.tlw{grid-column:1/-1;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px 18px}
-.tlw h3{font-size:17px}
-.tl{position:relative;margin-top:10px;user-select:none;touch-action:none}
+.tlw{grid-column:1/-1;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px 16px 14px}
+.tlh{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tlh h3{font-size:16px}
+.tlh .hint{margin:0;flex:1}
+.tl{position:relative;margin-top:6px;user-select:none;touch-action:none}
 .rul{position:relative;height:22px;font-size:11px;color:var(--soft);cursor:pointer}
 .rul i{position:absolute;top:0;height:8px;border-left:1px solid var(--line)}
 .rul span{position:absolute;top:6px;transform:translateX(-50%)}
-.row{position:relative;height:48px;border-radius:10px;background:var(--bg);margin-top:8px;overflow:hidden;cursor:pointer}
-.row canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.55}
-.row .lab{position:absolute;left:8px;top:4px;font-size:11px;color:var(--soft);pointer-events:none;z-index:1}
+.row{position:relative;height:44px;border-radius:10px;background:var(--bg);margin-top:6px;overflow:hidden;cursor:pointer}
+.row canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.35}
+.row .lab{position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:600;color:var(--soft);pointer-events:none;z-index:1;text-transform:uppercase;letter-spacing:.04em}
 .blk{position:absolute;top:6px;bottom:6px;border-radius:8px;font-size:11px;font-weight:600;color:#fff;padding:0 10px;display:flex;align-items:center;overflow:hidden;white-space:nowrap;cursor:grab;z-index:2}
 .blk.cut{background:var(--coral)}
 .blk.cut.off{background:transparent;border:2px dashed var(--coral);color:var(--coral)}
@@ -280,23 +221,88 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .blk.tx.sel{outline:3px solid var(--coral);outline-offset:1px}
 .blk.tx.sel::before,.blk.tx.sel::after{border-color:var(--coral);background-color:var(--coral);background-image:linear-gradient(#fff,#fff)}
 .blk.tx b{font-weight:500;opacity:.7}
-.tlS{overflow-x:auto;overflow-y:hidden;padding-bottom:6px}
-.zm{display:flex;align-items:center;gap:8px;float:right}
-.zm button{min-height:36px;width:40px;padding:0;font-size:18px}
+.tlS{overflow-x:auto;overflow-y:hidden;padding-bottom:4px}
+.zm{display:flex;align-items:center;gap:6px}
+.zm span{font-size:13px;color:var(--soft)}
+.zm button{min-height:34px;width:38px;padding:0;font-size:18px}
 .tip{position:fixed;z-index:40;background:var(--ink);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;border-radius:999px;pointer-events:none;transform:translate(-50%,-120%)}
 .blk::before,.blk::after{content:"";position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize}
 .blk::before{left:0}.blk::after{right:0}
 .ph{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);pointer-events:none;z-index:3}
 .ph::before{content:"";position:absolute;top:-4px;left:-5px;border:6px solid transparent;border-top-color:var(--ink)}
+@media(max-width:820px){.ed{grid-template-columns:1fr}.tlh .hint{display:none}.tabs button{padding:10px 10px}.frame{max-height:62vh}.side{height:auto!important;min-height:0}.pane{max-height:70vh}}
 </style>
+<main id="ed" class="ed hide">
+  <div class="stage" id="stage">
+    <div class="frame" id="frame"><video class="main" id="vid" playsinline preload="auto"></video><canvas class="txc" id="txc" width="1080" height="1920" aria-hidden="true"></canvas>
+      <button class="big" id="bigp" aria-label="Play"><svg width="34" height="34" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5l11 6.5-11 6.5z" fill="currentColor"/></svg></button>
+      <div class="vctl" id="vctl">
+        <input type="range" id="scrub" min="0" max="1000" step="1" value="0" aria-label="Drag to move through the video">
+        <div class="vrow">
+          <button class="play" id="playb" aria-label="Play"><svg id="pi" width="20" height="20" viewBox="0 0 20 20"><path d="M5 3l12 7-12 7z" fill="currentColor"/></svg></button>
+          <span class="tm" id="tm">0:00.0 / 0:00.0</span>
+        </div>
+      </div>
+    </div>
+    <div class="under">
+      <span><b id="sFin">0:00</b> long after cuts <span class="orig">(was <span id="sOrig">0:00</span>)</span></span>
+      <label class="tog"><input type="checkbox" id="skip" checked>Skip the cuts</label>
+    </div>
+    <p id="msg"></p>
+    <p class="hint" id="noedit"></p>
+  </div>
+
+  <section class="side" id="side">
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="cuts" aria-selected="true">Cuts <span class="n" id="sCuts">0</span></button>
+      <button role="tab" data-tab="pics" aria-selected="false">Pictures <span class="n" id="sOv">0</span></button>
+      <button role="tab" data-tab="text" aria-selected="false">Text <span class="n" id="sTx">0</span></button>
+      <button role="tab" data-tab="chat" aria-selected="false" id="tabChat" class="hide">Ask Claude</button>
+    </div>
+
+    <div class="pane" id="p-cuts" role="tabpanel">
+      <p class="hint">Coral words are cut. Click one to put it back. Highlight words to cut them. Click any word to jump there.</p>
+      <div class="txt" id="tr"></div>
+    </div>
+    <div class="selbar hide" id="selbar"><button class="pri" id="cutSel">Cut these words</button><button id="ovSel">Put a picture here</button></div>
+
+    <div class="pane off" id="p-pics" role="tabpanel">
+      <p class="hint" id="ovhint">Click a picture to change it. To move it, play to the spot you want, then click Move here.</p>
+      <div class="ovs" id="ovs"></div>
+      <div class="acts" id="addRow" style="margin-top:14px"><label class="btn2"><input type="file" id="addF" accept="image/*,video/*">+ Add a picture or video</label><span class="hint" id="upMsg" style="margin:0"></span></div>
+      <div class="opt hide" id="opt">
+        <div class="seg"><span class="lbl">Size</span><button data-st="pip">Small box</button><button data-st="full">Full screen</button></div>
+        <div class="seg" id="corners"><span class="lbl">Corner</span><button data-c="tl">Top left</button><button data-c="tr">Top right</button><button data-c="bl">Bottom left</button><button data-c="br">Bottom right</button></div>
+        <div class="acts"><button id="ovAdd" class="dk">Place here</button><label class="btn2" id="repL"><input type="file" id="repF" accept="image/*,video/*">Replace</label><button id="ovDel">Delete</button></div>
+      </div>
+    </div>
+
+    <div class="pane off" id="p-text" role="tabpanel">
+      <p class="hint" id="txhint">Type your text, pick a look, then click Add. Drag the text on the video to move it up or down.</p>
+      <div class="txl" id="txl"></div>
+      <textarea id="txIn" rows="2" placeholder="Type your text here. Press Enter for a new line."></textarea>
+      <div class="opt" style="border-top:0;padding-top:0;margin-top:12px">
+        <div class="seg" id="txSt"><span class="lbl">Look</span><button data-ts="white"><span class="sw white">Aa</span>White box</button><button data-ts="black"><span class="sw black">Aa</span>Black box</button><button data-ts="outline"><span class="sw outline">Aa</span>Outline</button></div>
+        <div class="seg" id="txSz"><span class="lbl">Size</span><button data-tz="s">Small</button><button data-tz="m">Medium</button><button data-tz="l">Large</button></div>
+        <div class="seg"><span class="lbl">Stays up</span><input type="number" id="txDur" min="1" max="600" step="1" value="10" aria-label="Seconds it stays up"><span style="font-size:14px">seconds</span></div>
+        <div class="acts"><button id="txAdd" class="pri">Add text here</button><button id="txNew" class="hide pri">+ New text</button><button id="txLine" class="hide">Add a line under it</button><button id="txMove" class="hide">Move here</button><button id="txAll" class="hide">Whole video</button><button id="txDel" class="hide">Delete</button></div>
+      </div>
+    </div>
+
+    <div class="pane chat off hide" id="chatBox" role="tabpanel">
+      <p class="hint">Type it like you'd say it: "cut the part where I say um", "move the second picture to the top right" or "put Stop scrolling in a black box for the first 3 seconds." Undo works if you don't like it.</p>
+      <div class="log" id="log" aria-live="polite"></div>
+      <form id="chatF"><textarea id="chatIn" rows="1" placeholder="What should Claude change?"></textarea><button class="pri" id="chatGo">Send</button></form>
+    </div>
+  </section>
+
   <section class="tlw">
-    <div class="zm"><span class="hint" style="margin:0;font-size:13px">Zoom</span><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zIn" aria-label="Zoom in">+</button></div>
-    <h3>Timeline</h3>
-    <p class="hint" style="font-size:13px;color:var(--soft);margin:2px 0 0">Drag the white handles on a text bar to make it stay up longer or shorter, just like TikTok. Drag the edges of a cut or overlay to change it. Drag a bar to move it.</p>
+    <div class="tlh"><h3>Timeline</h3><p class="hint">Drag a bar to move it. Drag its ends to make it longer or shorter.</p>
+      <div class="zm"><span>Zoom</span><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zIn" aria-label="Zoom in">+</button></div></div>
     <div class="tlS" id="tlS"><div class="tl" id="tl">
       <div class="rul" id="rul"></div>
       <div class="row" id="rowC"><canvas id="wave"></canvas><span class="lab">Cuts</span></div>
-      <div class="row" id="rowO"><span class="lab">Overlays</span></div>
+      <div class="row" id="rowO"><span class="lab">Pictures</span></div>
       <div class="row" id="rowT"><span class="lab">Text</span></div>
       <div class="ph" id="ph"></div>
     </div></div><div class="tip hide" id="tip"></div>
@@ -304,30 +310,19 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 </main>
 
 <style>
-.legal{max-width:1180px;margin:0 auto;padding:28px 20px 110px;border-top:1px solid var(--line);font-size:12px;line-height:1.6;color:var(--soft)}
+.legal{max-width:1320px;margin:0 auto;padding:8px 20px 28px;font-size:12px;line-height:1.6;color:var(--soft)}
+.legal summary{cursor:pointer;width:max-content;max-width:100%}
 .legal b{color:var(--ink)}
-</style>
-<footer class="legal">
-  <p><b>&copy; 2026 On Brand by Sarah. All rights reserved.</b></p>
-  <p>This editor, including its design, code, workflow and content, is the proprietary property of On Brand by Sarah and is licensed solely for the personal use of the individual to whom it was provided. It may not be copied, reproduced, duplicated, modified, distributed, shared, sublicensed, resold or used to create derivative works, in whole or in part, without prior written permission from On Brand by Sarah. Any unauthorized use is a violation of these terms and may result in immediate termination of access and legal action, including claims for damages and injunctive relief.</p>
-</footer>
-
-<style>
-.act{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--panel);border-top:1px solid var(--line);padding:10px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.act .msg{flex:1;font-size:13px;color:var(--soft);min-width:200px}
 .dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:30;padding:20px}
 .dlg .in{background:var(--panel);border-radius:20px;padding:24px;max-width:480px}
 .dlg h3{font-size:20px;margin-bottom:10px}
 .dlg code{background:var(--wash);padding:2px 6px;border-radius:6px}
 </style>
-<div class="act hide" id="act">
-  <span class="msg" id="msg">Changes stay on this page until you save.</span>
-  <button id="undo">Undo</button>
-  <button id="copy" class="hide">Copy edits for Claude</button>
-  <button id="save" class="pri">Looks good, make my final video</button>
-</div>
+<footer class="legal">
+  <details><summary>&copy; 2026 On Brand by Sarah. All rights reserved. Terms of use</summary>
+  <p>This editor, including its design, code, workflow and content, is the proprietary property of On Brand by Sarah and is licensed solely for the personal use of the individual to whom it was provided. It may not be copied, reproduced, duplicated, modified, distributed, shared, sublicensed, resold or used to create derivative works, in whole or in part, without prior written permission from On Brand by Sarah. Any unauthorized use is a violation of these terms and may result in immediate termination of access and legal action, including claims for damages and injunctive relief.</p></details>
+</footer>
 <div class="dlg hide" id="dlg"><div class="in"><h3 id="dlgT"></h3><div id="dlgB"></div><p><button class="dk" id="dlgX">Got it</button></p></div></div>
-
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -349,7 +344,7 @@ async function boot(){
   try{assets=await Promise.race([window.claude?.use?.('assets'),new Promise(r=>setTimeout(()=>r(null),10000))])}catch(e){assets=null}
   if(!assets)$('addRow').classList.add('hide');
   try{sample=await Promise.race([window.claude?.use?.('sample'),new Promise(r=>setTimeout(()=>r(null),10000))])}catch(e){sample=null}
-  if(sample)$('chatBox').classList.remove('hide');
+  if(sample){$('chatBox').classList.remove('hide');$('tabChat').classList.remove('hide')}
   if(!db)$('copy').classList.remove('hide');
   if(db){for(const v of videos){try{const sn=await db.doc('edits/'+v.id).get();if(sn.exists)remote[v.id]={...sn.data()}}catch(e){}}}
   if(videos.length===1)openV(videos[0]);else showLib();
@@ -359,7 +354,7 @@ async function boot(){
 function status(v){const st=remote[v.id]?.status;return st==='approved'?['done','Approved']:st==='rendered'?['done','Finished']:['','Ready to review']}
 function showLib(){
   $('intro').classList.add('hide');$('ed').classList.add('hide');$('act').classList.add('hide');$('back').classList.add('hide');$('lib').classList.remove('hide');
-  vid.pause();$('libsub').textContent=videos.length+' videos ready. Pick one to review it.';
+  $('ttl').textContent='TikTok editor';vid.pause();$('libsub').textContent=videos.length+' videos ready. Pick one to review it.';
   $('grid').innerHTML=videos.map((v,i)=>{const[c,t]=status(v);return `<button class="card" data-i="${i}"><div class="th" style="${v.thumb?`background-image:url('${encodeURI(v.thumb)}')`:''}"></div><div class="bd"><h3>${esc(v.name)}</h3><span class="pill ${c}">${t}</span><span class="meta">${v.overlays?.length||0} overlay${v.overlays?.length==1?'':'s'}</span></div></button>`}).join('');
 }
 $('grid').addEventListener('click',e=>{const c=e.target.closest('.card');if(c)openV(videos[+c.dataset.i])});
@@ -375,7 +370,7 @@ async function openV(v){
   for(const o of E.overlays){if(o.time==='output'){o.s=srcT(o.s);o.e=srcT(o.e)}o.time='source'}
   $('noedit').textContent='';
   $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
-  $('vname').textContent=v.name;
+  $('ttl').textContent=v.name;
   const st=rm?.status;$('msg').textContent=st==='approved'?'You approved this one. Tell Claude "make my final video" if you haven\'t yet.':db?'Your changes save automatically.':'Changes stay on this page. Use Copy edits for Claude when you\'re done.';
   vid.src=v.video;
   vid.onloadedmetadata=()=>{if(!E.duration)E.duration=vid.duration;renderAll();wave()};
@@ -425,7 +420,7 @@ $('cutSel').addEventListener('click',()=>{const r=selWords();if(!r)return;const 
   snap();E.cuts.push({s:+s.toFixed(3),e:+e.toFixed(3),why:'you',on:true});getSelection().removeAllRanges();renderAll()});
 $('ovSel').addEventListener('click',()=>{const r=selWords();if(!r)return;const W=E.words;
   if(selOv==null){const f=V.ovs.find(f=>!E.overlays.some(o=>o.file===rel(f)))||V.ovs[0];if(!f){dlg('No overlays yet','<p>Drop a picture or video into this video\'s <b>overlays</b> folder and ask Claude to add it.</p>');return}selOv=rel(f)}
-  place(W[r[0]].s,Math.max(W[r[1]].e,W[r[0]].s+2));getSelection().removeAllRanges()});
+  showTab('pics');place(W[r[0]].s,Math.max(W[r[1]].e,W[r[0]].s+2));getSelection().removeAllRanges()});
 
 /* ---------- overlays ---------- */
 const rel=f=>f.file;
@@ -441,12 +436,16 @@ function ovList(){
     return `<button class="oc${selOv===r?' sel':''}" data-f="${esc(r)}"><div class="im" ${isv?'':`style="background-image:url(${f._u})"`}>${isv?`<video src="${f._u}#t=0.5" muted preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`:''}</div><span>${esc(f.name)}<i>${o?fmt(outT(o.s),1)+' to '+fmt(outT(o.e),1)+(o.style==='pip'?', small box':', full screen'):'Not placed'}</i></span></button>`}).join('');
   $('ovs').innerHTML=out||'<p class="hint" style="grid-column:1/-1">No pictures or videos in this video\'s overlays folder yet.</p>';
   const o=curOv();$('opt').classList.toggle('hide',selOv==null);
-  if(selOv!=null){$('ovAdd').textContent=o?'Move to the playhead':'Place at the playhead';$('ovDel').classList.toggle('hide',!o);$('repL').classList.toggle('hide',!o||!assets);
+  if(selOv!=null){$('ovAdd').textContent=o?'Move here':'Place here';$('ovDel').classList.toggle('hide',!o);$('repL').classList.toggle('hide',!o||!assets);
     document.querySelectorAll('[data-st]').forEach(b=>{b.setAttribute('aria-pressed',(o?.style||'full')===b.dataset.st);b.disabled=!o});
     $('corners').classList.toggle('hide',!o||o.style!=='pip');document.querySelectorAll('[data-c]').forEach(b=>b.setAttribute('aria-pressed',o?.corner===b.dataset.c))}
 }
 const curOv=()=>E.overlays.find(o=>o.file===selOv||o.file.split('/').pop()===selOv?.split('/').pop());
-$('ovs').addEventListener('click',e=>{const b=e.target.closest('.oc');if(!b)return;selOv=b.dataset.f;const o=curOv();if(o)seek(o.s);ovList();timeline()});
+$('ovs').addEventListener('click',e=>{const b=e.target.closest('.oc');if(!b)return;showTab('pics');selOv=b.dataset.f;const o=curOv();if(o)seek(o.s);ovList();timeline()});
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)showTab(b.dataset.tab)});
+function showTab(n){document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===n));['cuts','pics','text'].forEach(k=>$('p-'+k).classList.toggle('off',k!==n));$('chatBox').classList.toggle('off',n!=='chat')}
+function fitSide(){$('side').style.height=matchMedia('(min-width:821px)').matches?$('stage').offsetHeight+'px':''}
+new ResizeObserver(fitSide).observe($('stage'));addEventListener('resize',fitSide);
 function place(s,e){snap();let o=curOv();if(!o){o={file:selOv,s,e,style:'pip',corner:'tr',time:'source'};E.overlays.push(o);ovEls()}else{o.s=s;o.e=e}renderAll()}
 $('ovAdd').addEventListener('click',()=>{const o=curOv(),len=o?o.e-o.s:3,s=vid.currentTime;place(s,Math.min(dur(),s+len))});
 async function upFile(file){
@@ -496,7 +495,7 @@ $('tl').addEventListener('pointermove',e=>{if(!drag)return;const D=dur(),dt=(e.c
 });
 $('tl').addEventListener('pointerup',()=>{$('tip').classList.add('hide');if(!drag)return;const d=drag;drag=null;
   if(d.k==='seek')return;
-  if(!d.moved){if(d.k==='c')toggle(d.i);else if(d.k==='t'){pickT(d.obj)}else{selOv=d.obj.file;seek(d.obj.s);ovList();timeline()}return}
+  if(!d.moved){if(d.k==='c')toggle(d.i);else if(d.k==='t'){pickT(d.obj)}else{selOv=d.obj.file;seek(d.obj.s);showTab('pics');ovList();timeline()}return}
   renderAll()});
 let zoom=1;function setZoom(z){const S=$('tlS'),c=(S.scrollLeft+S.clientWidth/2)/S.scrollWidth;zoom=Math.max(1,Math.min(12,z));$('tl').style.width=zoom*100+'%';timeline();drawWave();S.scrollLeft=c*S.scrollWidth-S.clientWidth/2}
 $('zIn').addEventListener('click',()=>setZoom(zoom*1.6));$('zOut').addEventListener('click',()=>setZoom(zoom/1.6));
@@ -542,13 +541,13 @@ $('frame').addEventListener('pointermove',e=>{if(!txDrag){if(E)$('frame').classL
   txDrag.x.y=+Math.min(.95,Math.max(.05,txDrag.y0+(Y-txDrag.Y0)/1920)).toFixed(4);txKey='';tick(true)});
 const endTx=()=>{if(!txDrag)return;txJustDragged=true;setTimeout(()=>txJustDragged=false,300);txDrag=null;queueSave()};
 $('frame').addEventListener('pointerup',endTx);$('frame').addEventListener('pointercancel',endTx);
-function pickT(x,noSeek){selT=x;if(x){txStyle=x.style;txSize=x.size;$('txIn').value=x.text;if(!noSeek&&!(vid.currentTime>=x.s&&vid.currentTime<x.e))seek(x.s)}txList();timeline();txKey='';tick(true)}
+function pickT(x,noSeek){selT=x;if(x)showTab('text');if(x){txStyle=x.style;txSize=x.size;$('txIn').value=x.text;if(!noSeek&&!(vid.currentTime>=x.s&&vid.currentTime<x.e))seek(x.s)}txList();timeline();txKey='';tick(true)}
 function txList(){
   $('txl').innerHTML=E.texts.map((x,i)=>`<button class="ti${x===selT?' sel':''}" data-ti="${i}"><span class="sw ${x.style}">Aa</span><span>${esc(String(x.text).replace(/\n/g,' '))}</span><i>${fmt(outT(x.s),1)} to ${fmt(outT(x.e),1)}</i></button>`).join('');
   document.querySelectorAll('[data-ts]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ts===txStyle));
   document.querySelectorAll('[data-tz]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tz===txSize));
   if(selT&&document.activeElement!==$('txDur'))$('txDur').value=Math.round(outT(selT.e)-outT(selT.s));const s=!!selT;$('txAdd').classList.toggle('hide',s);['txMove','txAll','txLine','txDel','txNew'].forEach(id=>$(id).classList.toggle('hide',!s));
-  $('txhint').textContent=s?'Editing the selected text. Type to change it, drag it up or down on the video, or drag the white handles on its timeline bar to change how long it stays up.':'Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.'}
+  $('txhint').textContent=s?'Editing the coral-outlined text. Type to change it, or drag it up or down on the video.':'Type your text, pick a look, then click Add. Drag the text on the video to move it up or down.'}
 $('txl').addEventListener('click',e=>{const b=e.target.closest('.ti');if(b)pickT(E.texts[+b.dataset.ti])});
 let txTyped=false,txT=null;$('txIn').addEventListener('focus',()=>txTyped=false);
 $('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
