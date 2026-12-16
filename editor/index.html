@@ -248,7 +248,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 </style>
     <section class="box">
       <h3>Text on screen</h3>
-      <p class="hint" id="txhint">Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it. It stays between the two guide lines, so TikTok's buttons and caption never cover it.</p>
+      <p class="hint" id="txhint">Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.</p>
       <div class="txl" id="txl"></div>
       <textarea id="txIn" rows="2" placeholder="Type your text here. Press Enter for a new line."></textarea>
       <div class="opt" style="border-top:0;padding-top:4px;margin-top:8px">
@@ -511,23 +511,19 @@ function drawWave(){const c=$('wave'),w=c.clientWidth,h=c.clientHeight;if(!w)ret
 
 
 /* ---------- text on screen (same maths as tools/text_overlay.py) ---------- */
-const TSIZE={s:41,m:48,l:55},TMAXW=.84*1080,TLH=1.18,TCAP=.71,TPADX=.32,TPADY=.13,TRAD=.2,TSTROKE=.1,TSTY=['white','black','outline'],SAFE_T=.12,SAFE_B=.74;
+const TSIZE={s:41,m:48,l:55},TMAXW=.84*1080,TLH=1.18,TCAP=.71,TPADX=.32,TPADY=.13,TRAD=.2,TSTROKE=.1,TSTY=['white','black','outline'];
 let fontOK=false,txKey='',txBoxes=[],txJustDragged=false,txDrag=null,txStyle='white',txSize='m';
 try{const ff=new FontFace('TT Text','url(fonts/TikTokSans-SemiBold.ttf)');ff.load().then(f=>{document.fonts.add(f);fontOK=true;txKey='';if(E)tick(true)}).catch(()=>{})}catch(e){}
 const tctx=$('txc').getContext('2d');
 function tLayout(x){const F=TSIZE[x.size]||48;tctx.font=`${F}px 'TT Text', Poppins, sans-serif`;const lines=[];
   for(const para of String(x.text||'').replace(/\r/g,'').split('\n')){let cur='';for(const w of para.split(' ')){const t=cur?cur+' '+w:w;if(cur&&tctx.measureText(t).width>TMAXW){lines.push(cur);cur=w}else cur=t}lines.push(cur)}
   while(lines.length&&!lines[lines.length-1].trim())lines.pop();
-  const lh=TLH*F,half=lines.length*lh/2+TPADY*F,cy=Math.min(Math.max((x.y??.2)*1920,SAFE_T*1920+half),SAFE_B*1920-half),top=cy-lines.length*lh/2;
+  const lh=TLH*F,top=(x.y??.2)*1920-lines.length*lh/2;
   return{F,lines:lines.map((t,i)=>({t:t.trim(),w:tctx.measureText(t.trim()).width,y0:top+i*lh,y1:top+(i+1)*lh,base:top+i*lh+lh/2+TCAP*F/2}))}}
-function clampY(x,y){const L=tLayout({...x,y:.5}),h=L.lines.length*TLH*L.F/2+TPADY*L.F;return Math.min(Math.max(y,SAFE_T+h/1920),SAFE_B-h/1920)}
 function rr(x0,y0,x1,y1,r){tctx.beginPath();tctx.moveTo(x0+r,y0);tctx.arcTo(x1,y0,x1,y1,r);tctx.arcTo(x1,y1,x0,y1,r);tctx.arcTo(x0,y1,x0,y0,r);tctx.arcTo(x0,y0,x1,y0,r);tctx.closePath()}
 function drawTexts(t){const on=E.texts.filter(x=>t>=x.s&&t<x.e&&String(x.text).trim());
-  const key=fontOK+'|'+vid.paused+'|'+!!txDrag+'|'+!!selT+'|'+on.map(x=>[x.text,x.style,x.size,x.y,x===selT].join('~')).join('|');if(key===txKey)return;txKey=key;
+  const key=fontOK+'|'+vid.paused+'|'+on.map(x=>[x.text,x.style,x.size,x.y,x===selT].join('~')).join('|');if(key===txKey)return;txKey=key;
   tctx.clearRect(0,0,1080,1920);txBoxes=[];
-  if(txDrag||(selT&&vid.paused)){tctx.save();tctx.setLineDash([22,14]);tctx.lineWidth=4;tctx.strokeStyle='#e5624c';tctx.fillStyle='#e5624c';tctx.font="600 30px Poppins, sans-serif";tctx.textAlign='left';
-    for(const[yy,lab,dy]of[[SAFE_T*1920,'Keep text below this line',-18],[SAFE_B*1920,'Keep text above this line',48]]){tctx.beginPath();tctx.moveTo(0,yy);tctx.lineTo(1080,yy);tctx.stroke();const tw=tctx.measureText(lab).width;tctx.fillStyle='#000000b0';rr(14,yy+dy-32,40+tw,yy+dy+10,20);tctx.fill();tctx.fillStyle='#fff';tctx.fillText(lab,27,yy+dy)}
-    tctx.restore()}
   for(const x of on){const L=tLayout(x),F=L.F,ls=L.lines;if(!ls.length)continue;const cx=540,bw=Math.max(...ls.map(l=>l.w));
     const px=TPADX*F,py=TPADY*F,b=[cx-bw/2-px,ls[0].y0-py,cx+bw/2+px,ls[ls.length-1].y1+py];txBoxes.push({x,b});
     if(x.style!=='outline'){tctx.fillStyle=x.style==='black'?'#000':'#fff';rr(...b,TRAD*F);tctx.fill()}
@@ -543,7 +539,7 @@ $('frame').addEventListener('pointerdown',e=>{if(!E||e.target.closest('.vctl,.bi
   e.preventDefault();txDrag={x:h.x,y0:h.x.y??.2,Y0:h.Y,r:h.r,moved:false};if(selT!==h.x)pickT(h.x,true);$('frame').setPointerCapture(e.pointerId)},true);
 $('frame').addEventListener('pointermove',e=>{if(!txDrag){if(E)$('frame').classList.toggle('txdrag',!!txHit(e));return}
   const Y=(e.clientY-txDrag.r.top)/txDrag.r.height*1920;if(!txDrag.moved&&Math.abs(Y-txDrag.Y0)<8)return;if(!txDrag.moved){snap();txDrag.moved=true}
-  txDrag.x.y=+clampY(txDrag.x,txDrag.y0+(Y-txDrag.Y0)/1920).toFixed(4);txKey='';tick(true)});
+  txDrag.x.y=+Math.min(.95,Math.max(.05,txDrag.y0+(Y-txDrag.Y0)/1920)).toFixed(4);txKey='';tick(true)});
 const endTx=()=>{if(!txDrag)return;txJustDragged=true;setTimeout(()=>txJustDragged=false,300);txDrag=null;queueSave()};
 $('frame').addEventListener('pointerup',endTx);$('frame').addEventListener('pointercancel',endTx);
 function pickT(x,noSeek){selT=x;if(x){txStyle=x.style;txSize=x.size;$('txIn').value=x.text;if(!noSeek&&!(vid.currentTime>=x.s&&vid.currentTime<x.e))seek(x.s)}txList();timeline();txKey='';tick(true)}
@@ -555,11 +551,11 @@ function txList(){
   $('txhint').textContent=s?'Editing the selected text. Type to change it, drag it up or down on the video, or drag the white handles on its timeline bar to change how long it stays up.':'Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.'}
 $('txl').addEventListener('click',e=>{const b=e.target.closest('.ti');if(b)pickT(E.texts[+b.dataset.ti])});
 let txTyped=false,txT=null;$('txIn').addEventListener('focus',()=>txTyped=false);
-$('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;selT.y=+clampY(selT,selT.y).toFixed(4);txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
+$('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
 $('txSt').addEventListener('click',e=>{const b=e.target.closest('[data-ts]');if(!b)return;txStyle=b.dataset.ts;if(selT){snap();selT.style=txStyle}txList();txKey='';tick(true)});
-$('txSz').addEventListener('click',e=>{const b=e.target.closest('[data-tz]');if(!b)return;txSize=b.dataset.tz;if(selT){snap();selT.size=txSize;selT.y=+clampY(selT,selT.y).toFixed(4)}txList();txKey='';tick(true)});
+$('txSz').addEventListener('click',e=>{const b=e.target.closest('[data-tz]');if(!b)return;txSize=b.dataset.tz;if(selT){snap();selT.size=txSize}txList();txKey='';tick(true)});
 $('txAdd').addEventListener('click',()=>{const text=$('txIn').value.trim();if(!text){$('txIn').focus();$('txIn').placeholder='Type your text here first';return}
-  snap();const s=vid.currentTime,used=E.texts.filter(x=>s>=x.s&&s<x.e).length,x={text,s:+s.toFixed(3),e:+endFor(s,txDurV()).toFixed(3),style:txStyle,size:txSize,y:0};x.y=+clampY(x,.2+used*.08).toFixed(4);E.texts.push(x);vid.pause();pickT(x,true);renderAll()});
+  snap();const s=vid.currentTime,used=E.texts.filter(x=>s>=x.s&&s<x.e).length,x={text,s:+s.toFixed(3),e:+endFor(s,txDurV()).toFixed(3),style:txStyle,size:txSize,y:Math.min(.9,.2+used*.08)};E.texts.push(x);vid.pause();pickT(x,true);renderAll()});
 $('txMove').addEventListener('click',()=>{if(!selT)return;snap();const L=outT(selT.e)-outT(selT.s),s=vid.currentTime;selT.s=+s.toFixed(3);selT.e=+endFor(s,L).toFixed(3);renderAll()});
 function txDurV(){const v=+$('txDur').value;return v>0?Math.min(600,v):10}
 function endFor(s,len){/* source time that is len viewer-seconds after s */return Math.min(dur(),srcT(Math.min(outT(dur()),outT(s)+len)))}
@@ -567,7 +563,7 @@ $('txDur').addEventListener('change',()=>{if(!selT)return;snap();selT.e=+endFor(
 $('txLine').addEventListener('click',()=>{if(!selT)return;const L=tLayout(selT),F=L.F,last=L.lines[L.lines.length-1];if(!last)return;
   const st='outline',nz=selT.size,nF=TSIZE[nz],bottom=last.y1+(selT.style==='outline'?0:TPADY*F);
   const y=Math.min(.95,(bottom+.3*nF+TLH*nF/2)/1920);
-  snap();const x={text:'Type your next line',s:selT.s,e:selT.e,style:st,size:nz,y:+y.toFixed(4)};x.y=+clampY(x,x.y).toFixed(4);E.texts.push(x);vid.pause();pickT(x,true);renderAll();$('txIn').focus();$('txIn').select()});
+  snap();const x={text:'Type your next line',s:selT.s,e:selT.e,style:st,size:nz,y:+y.toFixed(4)};E.texts.push(x);vid.pause();pickT(x,true);renderAll();$('txIn').focus();$('txIn').select()});
 $('txAll').addEventListener('click',()=>{if(!selT)return;snap();selT.s=0;selT.e=+dur().toFixed(3);renderAll()});
 $('txDel').addEventListener('click',()=>{if(!selT)return;snap();E.texts=E.texts.filter(x=>x!==selT);selT=null;$('txIn').value='';renderAll()});
 $('txNew').addEventListener('click',()=>{selT=null;$('txIn').value='';txList();timeline();txKey='';tick(true);$('txIn').focus()});

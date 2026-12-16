@@ -18,7 +18,6 @@ SIZES = {"s": 41, "m": 48, "l": 55}
 MAXW = 0.84 * W          # longest a line can be before it wraps
 LH, CAP = 1.18, 0.71     # line height and cap height, in font sizes
 PADX, PADY, RAD, STROKE = 0.32, 0.13, 0.2, 0.1
-SAFE_TOP, SAFE_BOTTOM = 0.12, 0.74   # TikTok's search bar sits above, caption and buttons below
 STYLES = {  # text colour, box colour (None = no box, outline instead)
     "white": ((0, 0, 0, 255), (255, 255, 255, 255)),
     "black": ((255, 255, 255, 255), (0, 0, 0, 255)),
@@ -50,8 +49,6 @@ def layout(item):
     lh = LH * F
     total = len(lines) * lh
     cy = float(item.get("y", 0.2)) * H
-    half = total / 2 + PADY * F   # keep the whole box inside the safe zone
-    cy = min(max(cy, SAFE_TOP * H + half), SAFE_BOTTOM * H - half)
     top = cy - total / 2
     out = []
     for i, ln in enumerate(lines):
