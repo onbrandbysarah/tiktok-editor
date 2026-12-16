@@ -1,12 +1,15 @@
 """Render a TikTok edit: cut, add overlays, export full quality.
 
 python render.py RAW EDIT_JSON OVERLAY_DIR OUT.mp4 [--proxy]
-EDIT_JSON: {"duration", "cuts":[{s,e,on}], "overlays":[{file,s,e,style:full|pip,corner:tl|tr|bl|br}]}
+EDIT_JSON: {"duration", "cuts":[{s,e,on}], "overlays":[{file,s,e,style:full|pip,corner:tl|tr|bl|br}],
+            "texts":[{text,s,e,style:white|black|outline,size:s|m|l,y}]}   (texts: see text_overlay.py)
 Overlay times are in source (raw clip) seconds.
 --proxy makes a small uncut 720p preview for the editor instead.
 """
 import json, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import text_overlay  # noqa: E402
 
 W, H = 1080, 1920
 PIP_W = 432            # 40% of width
@@ -145,6 +148,18 @@ def main():
             f.append(f"[{idx}:v]format=rgba{fade}[o{k}]")
         f.append(f"[{last}][o{k}]overlay=x={x}:y={y}:enable='between(t,{a:.3f},{b:.3f})':eof_action=pass:format=auto[b{k + 1}]")
         last = f"b{k + 1}"
+    # text on screen goes on top of everything else
+    for k, tx in enumerate(E.get("texts", [])):
+        a, b = out_t(tx["s"], m), out_t(tx["e"], m)
+        if b - a < 0.2 or not str(tx.get("text", "")).strip():
+            continue
+        png = os.path.join(tmp, f"t{k}.png")
+        text_overlay.make_png(tx, png)
+        inputs += ["-loop", "1", "-framerate", fps, "-t", f"{final + 0.5:.3f}", "-i", png]
+        idx = sum(1 for z in inputs if z == "-i") - 1
+        f.append(f"[{idx}:v]format=rgba[t{k}]")
+        f.append(f"[{last}][t{k}]overlay=x=0:y=0:enable='between(t,{a:.3f},{b:.3f})':eof_action=pass:format=auto[x{k}]")
+        last = f"x{k}"
     if last != "b0":
         f[-1] = f[-1].rsplit("[", 1)[0] + "[v]"
     if last == "b0":
@@ -156,7 +171,8 @@ def main():
                     "-r", fps, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-t", f"{final:.3f}", out],
                    check=True)
-    print(json.dumps({"out": out, "final_seconds": round(final, 2), "cuts": len(m), "overlays": len(E.get("overlays", []))}))
+    print(json.dumps({"out": out, "final_seconds": round(final, 2), "cuts": len(m), "overlays": len(E.get("overlays", [])),
+                      "texts": len(E.get("texts", []))}))
 
 
 if __name__ == "__main__":
