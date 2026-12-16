@@ -56,7 +56,7 @@ If this chat is already long (several videos in it), finish this video, then sug
 1. Read their changes from the editor's database: document `edits/<video id>` (`db_get` with the editor's slug). Use its `cuts`, `overlays` and `texts` only if its `base` matches the video's `rev` in `manifest.json`. Pictures they added in the editor are listed in `added` (`asset` = asset id): download them into the overlays folder you render from (and save a copy to their `overlays` folder).
 2. If nothing changed since your check, the FINAL video is already right: just tell them where it is.
 3. Otherwise apply the changes to the edit file, render, check (step 6 above), save to FINAL (replace the old one), set the db document's `status` to `rendered`.
-4. Tell them: "Your final video is in the FINAL folder in your Google Drive. To post from your phone: open the Google Drive app, find it, tap the three dots, then Send a copy and Save video (iPhone) or Download (Android). Don't text it to yourself, that makes it blurry." Attach the video too.
+4. Tell them: "Your final video is in the FINAL folder in your Google Drive. To post from your phone: open the Google Drive app, find it, tap the three dots, then Send a copy and Save video (iPhone) or Download (Android). Don't text it to yourself, that makes it blurry. Last step: when you post it in the TikTok app, turn on closed captions. On the editing screen, tap Captions on the right side so TikTok adds them for you." Always include that captions reminder. Attach the video too.
 
 ## Update their editor
 

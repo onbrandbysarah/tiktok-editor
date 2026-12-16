@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.7-text">
+<meta name="tte-version" content="1.0.8-text">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -316,6 +316,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:30;padding:20px}
 .dlg .in{background:var(--panel);border-radius:20px;padding:24px;max-width:480px}
 .dlg h3{font-size:20px;margin-bottom:10px}
+.dlg .cap{background:var(--pink);border-radius:12px;padding:10px 12px;font-size:14px}.dlg .cap b{color:var(--coral)}
 .dlg code{background:var(--wash);padding:2px 6px;border-radius:6px}
 </style>
 <footer class="legal">
@@ -613,11 +614,11 @@ function put(extra){const v=V,data={...payload(),...extra};busy=busy.then(async(
 function dlg(t,b){$('dlgT').textContent=t;$('dlgB').innerHTML=b;$('dlg').classList.remove('hide');$('dlgX').focus()}
 $('dlgX').addEventListener('click',()=>$('dlg').classList.add('hide'));
 $('save').addEventListener('click',async()=>{
-  if(db){clearTimeout(saveT);await put({status:'approved'});dlg('Approved!','<p>Now just tell Claude: <code>make my final video</code></p><p>Claude will make your finished, full-quality video and put it in the <b>FINAL</b> folder in your Google Drive.</p>');$('msg').textContent='Approved. Tell Claude "make my final video".';return}
+  if(db){clearTimeout(saveT);await put({status:'approved'});dlg('Approved!','<p>Now just tell Claude: <code>make my final video</code></p><p>Claude will make your finished, full-quality video and put it in the <b>FINAL</b> folder in your Google Drive.</p><p class="cap"><b>When you post:</b> turn on closed captions in the TikTok app. On the editing screen, tap <b>Captions</b> on the right side and TikTok adds them for you.</p>');$('msg').textContent='Approved. Tell Claude "make my final video".';return}
   copy(true)});
 $('copy').addEventListener('click',()=>copy(false));
 async function copy(fromSave){const txt='Here are my edits for "'+V.name+'". Please make my final video.\n'+JSON.stringify(payload());
-  try{await navigator.clipboard.writeText(txt);dlg('Edits copied','<p>Paste them into your chat with Claude. Claude will make your finished video and put it in the <b>FINAL</b> folder.</p>')}
+  try{await navigator.clipboard.writeText(txt);dlg('Edits copied','<p>Paste them into your chat with Claude. Claude will make your finished video and put it in the <b>FINAL</b> folder.</p><p class="cap"><b>When you post:</b> turn on closed captions in the TikTok app. Tap <b>Captions</b> on the editing screen.</p>')}
   catch(e){dlg('Copy your edits','<p>Select all of this and copy it, then paste it to Claude:</p><textarea style="width:100%;height:160px;font-size:12px">'+esc(txt)+'</textarea>')}}
 /* ---------- chat with Claude ---------- */
 function say(t,who){const d=document.createElement('div');d.className='bub '+who;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=$('log').scrollHeight;return d}
