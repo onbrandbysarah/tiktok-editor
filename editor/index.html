@@ -248,13 +248,14 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 </style>
     <section class="box">
       <h3>Text on screen</h3>
-      <p class="hint" id="txhint">Type your text, pick a look, then click Add at the playhead. Drag the text up or down on the video to move it.</p>
+      <p class="hint" id="txhint">Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.</p>
       <div class="txl" id="txl"></div>
       <textarea id="txIn" rows="2" placeholder="Type your text here. Press Enter for a new line."></textarea>
       <div class="opt" style="border-top:0;padding-top:4px;margin-top:8px">
         <div class="seg" id="txSt"><span class="lbl">Look</span><button data-ts="white"><span class="sw white">Aa</span>White box</button><button data-ts="black"><span class="sw black">Aa</span>Black box</button><button data-ts="outline"><span class="sw outline">Aa</span>Outline</button></div>
         <div class="seg" id="txSz"><span class="lbl">Size</span><button data-tz="s">Small</button><button data-tz="m">Medium</button><button data-tz="l">Large</button></div>
-        <div class="seg"><button id="txAdd" class="pri">Add at the playhead</button><button id="txMove" class="hide">Move to the playhead</button><button id="txAll" class="hide">Show the whole video</button><button id="txDel" class="hide">Delete</button><button id="txNew" class="hide">New text</button></div>
+        <div class="seg"><span class="lbl">How long it stays up</span><label class="tog" style="color:var(--ink)"><input type="number" id="txDur" min="1" max="600" step="1" value="10" style="width:84px;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 10px;font-size:16px;background:var(--bg)"> seconds</label><span class="hint" style="margin:0">We recommend at least 10.</span></div>
+        <div class="seg"><button id="txAdd" class="pri">Add at the playhead</button><button id="txMove" class="hide">Move to the playhead</button><button id="txAll" class="hide">Show the whole video</button><button id="txLine" class="hide dk">Add a line under it</button><button id="txDel" class="hide">Delete</button><button id="txNew" class="hide">New text</button></div>
       </div>
     </section>
   </div>
@@ -535,16 +536,23 @@ function txList(){
   $('txl').innerHTML=E.texts.map((x,i)=>`<button class="ti${x===selT?' sel':''}" data-ti="${i}"><span class="sw ${x.style}">Aa</span><span>${esc(String(x.text).replace(/\n/g,' '))}</span><i>${fmt(outT(x.s),1)} to ${fmt(outT(x.e),1)}</i></button>`).join('');
   document.querySelectorAll('[data-ts]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.ts===txStyle));
   document.querySelectorAll('[data-tz]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tz===txSize));
-  const s=!!selT;$('txAdd').classList.toggle('hide',s);['txMove','txAll','txDel','txNew'].forEach(id=>$(id).classList.toggle('hide',!s));
-  $('txhint').textContent=s?'Editing the selected text. Type to change it, or drag it up or down on the video.':'Type your text, pick a look, then click Add at the playhead. Drag the text up or down on the video to move it.'}
+  if(selT&&document.activeElement!==$('txDur'))$('txDur').value=Math.round(outT(selT.e)-outT(selT.s));const s=!!selT;$('txAdd').classList.toggle('hide',s);['txMove','txAll','txLine','txDel','txNew'].forEach(id=>$(id).classList.toggle('hide',!s));
+  $('txhint').textContent=s?'Editing the selected text. Type to change it, or drag it up or down on the video.':'Type your text, pick a look, then click Add at the playhead. Press Enter for a second line in the same box. Drag the text up or down on the video to move it.'}
 $('txl').addEventListener('click',e=>{const b=e.target.closest('.ti');if(b)pickT(E.texts[+b.dataset.ti])});
 let txTyped=false,txT=null;$('txIn').addEventListener('focus',()=>txTyped=false);
 $('txIn').addEventListener('input',()=>{if(!selT)return;if(!txTyped){snap();txTyped=true}selT.text=$('txIn').value;txKey='';tick(true);clearTimeout(txT);txT=setTimeout(()=>{txList();timeline();queueSave()},400)});
 $('txSt').addEventListener('click',e=>{const b=e.target.closest('[data-ts]');if(!b)return;txStyle=b.dataset.ts;if(selT){snap();selT.style=txStyle}txList();txKey='';tick(true)});
 $('txSz').addEventListener('click',e=>{const b=e.target.closest('[data-tz]');if(!b)return;txSize=b.dataset.tz;if(selT){snap();selT.size=txSize}txList();txKey='';tick(true)});
 $('txAdd').addEventListener('click',()=>{const text=$('txIn').value.trim();if(!text){$('txIn').focus();$('txIn').placeholder='Type your text here first';return}
-  snap();const s=vid.currentTime,used=E.texts.filter(x=>s>=x.s&&s<x.e).length,x={text,s:+s.toFixed(3),e:+Math.min(dur(),s+3).toFixed(3),style:txStyle,size:txSize,y:Math.min(.9,.2+used*.08)};E.texts.push(x);vid.pause();pickT(x,true);renderAll()});
-$('txMove').addEventListener('click',()=>{if(!selT)return;snap();const L=selT.e-selT.s,s=vid.currentTime;selT.s=+s.toFixed(3);selT.e=+Math.min(dur(),s+L).toFixed(3);renderAll()});
+  snap();const s=vid.currentTime,used=E.texts.filter(x=>s>=x.s&&s<x.e).length,x={text,s:+s.toFixed(3),e:+endFor(s,txDurV()).toFixed(3),style:txStyle,size:txSize,y:Math.min(.9,.2+used*.08)};E.texts.push(x);vid.pause();pickT(x,true);renderAll()});
+$('txMove').addEventListener('click',()=>{if(!selT)return;snap();const L=outT(selT.e)-outT(selT.s),s=vid.currentTime;selT.s=+s.toFixed(3);selT.e=+endFor(s,L).toFixed(3);renderAll()});
+function txDurV(){const v=+$('txDur').value;return v>0?Math.min(600,v):10}
+function endFor(s,len){/* source time that is len viewer-seconds after s */return Math.min(dur(),srcT(Math.min(outT(dur()),outT(s)+len)))}
+$('txDur').addEventListener('change',()=>{if(!selT)return;snap();selT.e=+endFor(selT.s,txDurV()).toFixed(3);renderAll()});
+$('txLine').addEventListener('click',()=>{if(!selT)return;const L=tLayout(selT),F=L.F,last=L.lines[L.lines.length-1];if(!last)return;
+  const st='outline',nz=selT.size,nF=TSIZE[nz],bottom=last.y1+(selT.style==='outline'?0:TPADY*F);
+  const y=Math.min(.95,(bottom+.3*nF+TLH*nF/2)/1920);
+  snap();const x={text:'Type your next line',s:selT.s,e:selT.e,style:st,size:nz,y:+y.toFixed(4)};E.texts.push(x);vid.pause();pickT(x,true);renderAll();$('txIn').focus();$('txIn').select()});
 $('txAll').addEventListener('click',()=>{if(!selT)return;snap();selT.s=0;selT.e=+dur().toFixed(3);renderAll()});
 $('txDel').addEventListener('click',()=>{if(!selT)return;snap();E.texts=E.texts.filter(x=>x!==selT);selT=null;$('txIn').value='';renderAll()});
 $('txNew').addEventListener('click',()=>{selT=null;$('txIn').value='';txList();timeline();txKey='';tick(true);$('txIn').focus()});

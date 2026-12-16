@@ -66,6 +66,7 @@ Copy `TOOLS/editor/index.html`, `logo.png` and `fonts/TikTokSans-SemiBold.ttf` o
 
 In the edit file: `"texts": [{"text": "Line one\nline two", "s": 0.0, "e": 3.0, "style": "white", "size": "m", "y": 0.2}]`
 - `s`/`e`: seconds in the raw clip, like overlays. `style`: `white`, `black` or `outline`. `size`: `s`, `m` or `l`. `y`: where the middle of the text sits (0 top, 1 bottom). Lines wrap by themselves; `\n` forces a new line.
+- How long: when they don't say, keep a text up for at least 10 seconds of the finished video (or the whole video for a hook title). In the editor they set "How long it stays up" themselves.
 - Two texts at the same time (like a boxed title with an outline line under it): give them different `y` values, about 0.08 apart for medium text.
 - `tools/render.py` burns them into the final video (drawn by `tools/text_overlay.py` with the bundled TikTok Sans font), and the editor page shows the exact same thing. In the editor the person can add, edit, move (drag up or down on the video) and time texts themselves.
 - After rendering, look at a frame where each text shows to check it.
