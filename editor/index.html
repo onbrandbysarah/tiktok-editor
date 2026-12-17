@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="only light">
-<meta name="tte-version" content="1.0.9">
+<meta name="tte-version" content="1.1.0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikTok editor</title>
 <meta name="claude:search" content="A browser video editor for vertical TikTok videos. Open a folder of videos, review the silent pauses and repeated takes that were cut, read the transcript, and drag picture or video overlays along a timeline before saving the edits. Dark green and coral, like a simple CapCut-style review tool.">
@@ -188,6 +188,14 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .txl:empty{display:none}
 .ti{display:flex;align-items:center;gap:10px;text-align:left;border-radius:14px;padding:8px 12px;border:2px solid var(--line);background:var(--bg);min-height:44px}
 .ti.sel{border-color:var(--coral)}
+.capsw{display:flex;align-items:center;gap:12px;background:var(--wash);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-weight:600;cursor:pointer}
+.capsw input{width:22px;height:22px;accent-color:var(--coral)}
+.capl{display:grid;gap:6px}
+.capl.off{opacity:.45;pointer-events:none}
+.ci{display:flex;align-items:center;gap:8px}
+.ci i{font-style:normal;font-size:12px;color:var(--soft);width:44px;flex:none}
+.ci input{flex:1;min-width:0;font:inherit;font-size:14px;border:2px solid var(--line);border-radius:10px;padding:7px 10px;background:var(--bg)}
+.ci.now input{border-color:var(--mid)}
 .ti .sw{flex:none}
 .ti span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
 .ti i{font-style:normal;font-size:12px;color:var(--soft);flex:none}
@@ -257,6 +265,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
       <button role="tab" data-tab="cuts" aria-selected="true">Cuts <span class="n" id="sCuts">0</span></button>
       <button role="tab" data-tab="pics" aria-selected="false">Pictures <span class="n" id="sOv">0</span></button>
       <button role="tab" data-tab="text" aria-selected="false">Text <span class="n" id="sTx">0</span></button>
+      <button role="tab" data-tab="caps" aria-selected="false">Captions</button>
       <button role="tab" data-tab="chat" aria-selected="false" id="tabChat" class="hide">Ask Claude</button>
     </div>
 
@@ -287,6 +296,12 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
         <div class="seg"><span class="lbl">Stays up</span><input type="number" id="txDur" min="1" max="600" step="1" value="10" aria-label="Seconds it stays up"><span style="font-size:14px">seconds</span></div>
         <div class="acts"><button id="txAdd" class="pri">Add text here</button><button id="txNew" class="hide pri">+ New text</button><button id="txLine" class="hide">Add a line under it</button><button id="txMove" class="hide">Move here</button><button id="txAll" class="hide">Whole video</button><button id="txDel" class="hide">Delete</button></div>
       </div>
+    </div>
+
+    <div class="pane off" id="p-caps" role="tabpanel">
+      <label class="capsw"><input type="checkbox" id="capOn"> Put captions in my video</label>
+      <p class="hint" id="caphint">Turn this on and every word you say shows up on screen, so you can skip TikTok's Captions button. Leave it off if you'd rather add captions in TikTok when you post.</p>
+      <div class="capl" id="capl"></div>
     </div>
 
     <div class="pane chat off hide" id="chatBox" role="tabpanel">
@@ -369,8 +384,8 @@ async function openV(v){
   V=v;hist=[];selOv=null;V.ovs=[...(v.overlays||[])];
   let j=null;try{const r=await fetch(v.edit,{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
   E=j||{format:'tiktok-edit',version:1,source:v.name,duration:0,words:[],cuts:[],overlays:[]};
-  const rm=remote[v.id];if(rm&&rm.base===v.rev){if(rm.cuts)E.cuts=rm.cuts;if(rm.overlays)E.overlays=rm.overlays;if(TEXT&&rm.texts)E.texts=rm.texts;if(rm.added)V.ovs=[...V.ovs,...rm.added.map(a=>({...a,url:'/_blob/'+a.asset}))]}
-  E.words=E.words||[];E.cuts=E.cuts||[];E.texts=(TEXT&&E.texts||[]).map(x=>({style:'white',size:'m',y:.2,...x}));selT=null;E.overlays=(E.overlays||[]).map(o=>({style:'pip',corner:'tr',...o}));
+  const rm=remote[v.id];if(rm&&rm.base===v.rev){if(rm.cuts)E.cuts=rm.cuts;if(rm.overlays)E.overlays=rm.overlays;if(TEXT&&rm.texts)E.texts=rm.texts;if(rm.captions)E.captions=rm.captions;if(rm.added)V.ovs=[...V.ovs,...rm.added.map(a=>({...a,url:'/_blob/'+a.asset}))]}
+  E.words=E.words||[];E.cuts=E.cuts||[];E.captions={on:E.captions?.on===true,fixes:{...(E.captions?.fixes||{})}};E.texts=(TEXT&&E.texts||[]).map(x=>({style:'white',size:'m',y:.2,...x}));selT=null;E.overlays=(E.overlays||[]).map(o=>({style:'pip',corner:'tr',...o}));
   for(const o of E.overlays){if(o.time==='output'){o.s=srcT(o.s);o.e=srcT(o.e)}o.time='source'}
   $('noedit').textContent='';
   $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
@@ -388,12 +403,12 @@ function inCut(t){for(const[s,e]of merged())if(t>=s&&t<e)return e;return null}
 const dur=()=>E.duration||vid.duration||1;
 
 /* ---------- undo ---------- */
-function snap(){hist.push(JSON.stringify({c:E.cuts,o:E.overlays,t:E.texts}));if(hist.length>80)hist.shift();queueSave()}
-function undo(){const h=hist.pop();if(!h)return;const x=JSON.parse(h);E.cuts=x.c;E.overlays=x.o;E.texts=x.t||[];selT=null;ovEls();renderAll();queueSave()}
+function snap(){hist.push(JSON.stringify({c:E.cuts,o:E.overlays,t:E.texts,k:E.captions}));if(hist.length>80)hist.shift();queueSave()}
+function undo(){const h=hist.pop();if(!h)return;const x=JSON.parse(h);E.cuts=x.c;E.overlays=x.o;E.texts=x.t||[];if(x.k)E.captions=x.k;selT=null;ovEls();renderAll();queueSave()}
 $('undo').addEventListener('click',undo);
 
 /* ---------- render ---------- */
-function renderAll(){stats();transcript();ovList();txList();timeline();tick(true)}
+function renderAll(){stats();transcript();ovList();txList();capList();timeline();tick(true)}
 function stats(){$('sOrig').textContent=fmt(dur(),0);$('sFin').textContent=fmt(outT(dur()),1);$('sCuts').textContent=E.cuts.filter(c=>c.on!==false).length;$('sOv').textContent=E.overlays.length;$('sTx').textContent=E.texts.length}
 function transcript(){
   const W=E.words,cuts=[...E.cuts].map((c,i)=>({...c,i})).sort((a,b)=>a.s-b.s);let h='',ci=0;
@@ -447,7 +462,7 @@ function ovList(){
 const curOv=()=>E.overlays.find(o=>o.file===selOv||o.file.split('/').pop()===selOv?.split('/').pop());
 $('ovs').addEventListener('click',e=>{const b=e.target.closest('.oc');if(!b)return;showTab('pics');selOv=b.dataset.f;const o=curOv();if(o)seek(o.s);ovList();timeline()});
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)showTab(b.dataset.tab)});
-function showTab(n){document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===n));['cuts','pics','text'].forEach(k=>$('p-'+k).classList.toggle('off',k!==n));$('chatBox').classList.toggle('off',n!=='chat')}
+function showTab(n){document.querySelectorAll('#tabs [data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===n));['cuts','pics','text','caps'].forEach(k=>$('p-'+k).classList.toggle('off',k!==n));$('chatBox').classList.toggle('off',n!=='chat')}
 function fitSide(){$('side').style.height=matchMedia('(min-width:821px)').matches?$('stage').offsetHeight+'px':''}
 new ResizeObserver(fitSide).observe($('stage'));addEventListener('resize',fitSide);
 function place(s,e){snap();let o=curOv();if(!o){o={file:selOv,s,e,style:'pip',corner:'tr',time:'source'};E.overlays.push(o);ovEls()}else{o.s=s;o.e=e}renderAll()}
@@ -524,11 +539,11 @@ function tLayout(x){const F=TSIZE[x.size]||48;tctx.font=`${F}px 'TT Text', Poppi
   const lh=TLH*F,top=(x.y??.2)*1920-lines.length*lh/2;
   return{F,lines:lines.map((t,i)=>({t:t.trim(),w:tctx.measureText(t.trim()).width,y0:top+i*lh,y1:top+(i+1)*lh,base:top+i*lh+lh/2+TCAP*F/2}))}}
 function rr(x0,y0,x1,y1,r){tctx.beginPath();tctx.moveTo(x0+r,y0);tctx.arcTo(x1,y0,x1,y1,r);tctx.arcTo(x1,y1,x0,y1,r);tctx.arcTo(x0,y1,x0,y0,r);tctx.arcTo(x0,y0,x1,y0,r);tctx.closePath()}
-function drawTexts(t){const on=E.texts.filter(x=>t>=x.s&&t<x.e&&String(x.text).trim());
+function drawTexts(t){const on=E.texts.filter(x=>t>=x.s&&t<x.e&&String(x.text).trim());const ot=outT(t),cc=CH.find(c=>ot>=c.s&&ot<c.e);if(cc)on.unshift({text:cc.text,style:CAP_STYLE,size:CAP_SIZE,y:CAP_Y,cap:true});
   const key=fontOK+'|'+vid.paused+'|'+!!txDrag+'|'+on.map(x=>[x.text,x.style,x.size,x.y,x===selT].join('~')).join('|');if(key===txKey)return;txKey=key;
   tctx.clearRect(0,0,1080,1920);txBoxes=[];
   for(const x of on){const L=tLayout(x),F=L.F,ls=L.lines;if(!ls.length)continue;const cx=540,bw=Math.max(...ls.map(l=>l.w));
-    const px=TPADX*F,py=TPADY*F,b=[cx-bw/2-px,ls[0].y0-py,cx+bw/2+px,ls[ls.length-1].y1+py];txBoxes.push({x,b});
+    const px=TPADX*F,py=TPADY*F,b=[cx-bw/2-px,ls[0].y0-py,cx+bw/2+px,ls[ls.length-1].y1+py];if(!x.cap)txBoxes.push({x,b});
     if(x.style!=='outline'){tctx.fillStyle=x.style==='black'?'#000':'#fff';rr(...b,TRAD*F);tctx.fill()}
     tctx.font=`${F}px 'TT Text', Poppins, sans-serif`;tctx.textAlign='center';tctx.textBaseline='alphabetic';
     for(const l of ls){if(!l.t)continue;
@@ -600,7 +615,7 @@ function tick(force){if(!E)return;const t=vid.currentTime;
   if(!scrubbing){const p=outT(dur())?outT(t)/outT(dur()):0;$('scrub').value=Math.round(p*1000);$('scrub').style.setProperty('--p',p*100+'%')}
   for(const o of E.overlays){const el=o._el;if(!el)continue;const on=t>=o.s&&t<o.e;el.className='ovl '+(o.style==='pip'?'pip c-'+(o.corner||'tr'):'full');el.style.display=on?'block':'none';
     if(el.tagName==='VIDEO'){if(on){const want=t-o.s;if(Math.abs(el.currentTime-want)>.25)el.currentTime=want;if(vid.paused)el.pause();else if(el.paused)el.play().catch(()=>{})}else if(!el.paused)el.pause()}}
-  drawTexts(t);
+  drawTexts(t);capTick(t);
   let wi=-1;const W=E.words;for(let i=0;i<W.length;i++){if(t>=W[i].s&&t<W[i].e+.05){wi=i;break}}
   if(wi!==lastW||force){$('tr').querySelector('.w.now')?.classList.remove('now');const el=$('tr').querySelector(`.w[data-i="${wi}"]`);if(el){el.classList.add('now');if(!vid.paused){const tr=$('tr'),r=el.offsetTop-tr.offsetTop;if(r<tr.scrollTop||r>tr.scrollTop+tr.clientHeight-40)tr.scrollTop=r-60}}lastW=wi}
 }
@@ -609,19 +624,46 @@ document.addEventListener('keydown',e=>{if(!E||$('ed').classList.contains('hide'
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo()}
   if((e.key==='Backspace'||e.key==='Delete')&&selT){e.preventDefault();$('txDel').click()}});
 
+/* ---------- captions (same rules as tools/captions.py) ---------- */
+const CAP_Y=.66,CAP_SIZE='l',CAP_STYLE='outline',CAP_MAXW=4,CAP_MAXC=26,CAP_GAP=.5,CAP_HOLD=.6;
+let CH=[],capNow=-1;
+const wt=i=>String(E.words[i].w).trim();
+function capChunks(){const C=E.captions;if(!C||C.on!==true)return[];const W=E.words,fx=C.fixes||{},m=merged(),g=[];let cur=null;
+  W.forEach((w,i)=>{const mid=(w.s+w.e)/2;if(m.some(([s,e])=>s<=mid&&mid<e)||!wt(i))return;
+    if(cur){const p=cur[cur.length-1],ln=cur.map(wt).join(' ').length+1+wt(i).length;
+      if(cur.length>=CAP_MAXW||ln>CAP_MAXC||/[.?!]$/.test(wt(p))||outT(w.s)-outT(W[p].e)>CAP_GAP){g.push(cur);cur=null}}
+    (cur=cur||[]).push(i)});
+  if(cur)g.push(cur);
+  return g.map((c,k)=>{const s=outT(W[c[0]].s);let e=outT(W[c[c.length-1]].e)+CAP_HOLD;if(g[k+1])e=Math.min(e,outT(W[g[k+1][0]].s));
+    const text=c.map(j=>(j in fx?String(fx[j]).trim():wt(j))).filter(Boolean).join(' ').replace(/[.,;:]+$/,'');return{text,s,e,words:c}}).filter(c=>c.text&&c.e-c.s>.05)}
+function capRaw(c){/* all the words in a caption, with fixes, for the edit box */const fx=E.captions.fixes;return c.words.map(j=>(j in fx?String(fx[j]).trim():wt(j))).filter(Boolean).join(' ')}
+function capList(){const on=E.captions.on===true;$('capOn').checked=on;CH=capChunks();capNow=-1;
+  if(!on){$('capl').innerHTML='';$('caphint').textContent='Turn this on and every word you say shows up on screen, so you can skip TikTok\'s Captions button. Leave it off if you\'d rather add captions in TikTok when you post.';return}
+  $('caphint').textContent='Fix any word by typing in its box. Cut words never show. Remember to skip TikTok\'s Captions button when you post, so they don\'t show twice.';
+  $('capl').innerHTML=CH.map((c,k)=>`<div class="ci" data-k="${k}"><i>${fmt(c.s,1)}</i><input value="${esc(capRaw(c))}" aria-label="Caption at ${fmt(c.s,1)}"></div>`).join('')}
+$('capOn').addEventListener('change',()=>{snap();E.captions.on=$('capOn').checked;txKey='';renderAll()});
+$('capl').addEventListener('focusin',e=>{const r=e.target.closest('.ci');if(r){vid.pause();const c=CH[+r.dataset.k];if(c)seek(srcT(c.s)+.01)}});
+$('capl').addEventListener('change',e=>{const r=e.target.closest('.ci');if(!r)return;const c=CH[+r.dataset.k];if(!c)return;snap();
+  const fx=E.captions.fixes,nw=e.target.value.trim().split(/\s+/).filter(Boolean);
+  c.words.forEach((j,n)=>{let v=nw.length===c.words.length?nw[n]:(n===0?nw.join(' '):'');if(v===wt(j))delete fx[j];else fx[j]=v});
+  txKey='';renderAll()});
+function capTick(t){if(!E.captions.on)return;const ot=outT(t),k=CH.findIndex(c=>ot>=c.s&&ot<c.e);if(k===capNow)return;
+  $('capl').querySelector('.ci.now')?.classList.remove('now');const el=$('capl').querySelector(`.ci[data-k="${k}"]`);if(el){el.classList.add('now');if(!vid.paused&&!$('p-caps').classList.contains('off')){const L=$('capl').closest('.pane'),r=el.offsetTop-L.offsetTop;if(r<L.scrollTop||r>L.scrollTop+L.clientHeight-40)L.scrollTop=r-60}}capNow=k}
+
 /* ---------- save ---------- */
-function payload(){return{base:V.rev,added:V.ovs.filter(f=>f.asset).map(({file,name,kind,asset})=>({file,name,kind,asset})),cuts:E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})),overlays:E.overlays.map(({_el,...r})=>({...r,time:'source'})),...(TEXT?{texts:E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y}))}:{}),saved:new Date().toString()}}
+function payload(){return{base:V.rev,added:V.ovs.filter(f=>f.asset).map(({file,name,kind,asset})=>({file,name,kind,asset})),cuts:E.cuts.map(c=>({s:c.s,e:c.e,why:c.why,on:c.on!==false})),overlays:E.overlays.map(({_el,...r})=>({...r,time:'source'})),...(TEXT?{texts:E.texts.map(({text,s,e,style,size,y})=>({text,s,e,style,size,y}))}:{}),captions:{on:E.captions.on===true,fixes:E.captions.fixes},saved:new Date().toString()}}
 function queueSave(){if(!db){$('msg').textContent='Changes stay on this page. Use Copy edits for Claude when you\'re done.';return}$('saved').textContent='Saving...';clearTimeout(saveT);saveT=setTimeout(()=>put({status:'editing'}),700)}
 let busy=Promise.resolve();
 function put(extra){const v=V,data={...payload(),...extra};busy=busy.then(async()=>{try{await db.doc('edits/'+v.id).set(data);remote[v.id]=data;$('saved').textContent='All changes saved';}catch(e){$('saved').textContent='Couldn\'t save. Try Copy edits for Claude.'}});return busy}
+function capNote(){return E.captions.on===true?'<b>Captions are already in your video.</b> When you post, skip TikTok\'s Captions button so they don\'t show up twice.':'<b>When you post:</b> turn on closed captions in the TikTok app. On the editing screen, tap <b>Captions</b> on the right side and TikTok adds them for you.'}
 function dlg(t,b){$('dlgT').textContent=t;$('dlgB').innerHTML=b;$('dlg').classList.remove('hide');$('dlgX').focus()}
 $('dlgX').addEventListener('click',()=>$('dlg').classList.add('hide'));
 $('save').addEventListener('click',async()=>{
-  if(db){clearTimeout(saveT);await put({status:'approved'});dlg('Approved!','<p>Now just tell Claude: <code>make my final video</code></p><p>Claude will make your finished, full-quality video and put it in the <b>FINAL</b> folder in your Google Drive.</p><p class="cap"><b>When you post:</b> turn on closed captions in the TikTok app. On the editing screen, tap <b>Captions</b> on the right side and TikTok adds them for you.</p>');$('msg').textContent='Approved. Tell Claude "make my final video".';return}
+  if(db){clearTimeout(saveT);await put({status:'approved'});dlg('Approved!','<p>Now just tell Claude: <code>make my final video</code></p><p>Claude will make your finished, full-quality video and put it in the <b>FINAL</b> folder in your Google Drive.</p><p class="cap">'+capNote()+'</p>');$('msg').textContent='Approved. Tell Claude "make my final video".';return}
   copy(true)});
 $('copy').addEventListener('click',()=>copy(false));
 async function copy(fromSave){const txt='Here are my edits for "'+V.name+'". Please make my final video.\n'+JSON.stringify(payload());
-  try{await navigator.clipboard.writeText(txt);dlg('Edits copied','<p>Paste them into your chat with Claude. Claude will make your finished video and put it in the <b>FINAL</b> folder.</p><p class="cap"><b>When you post:</b> turn on closed captions in the TikTok app. Tap <b>Captions</b> on the editing screen.</p>')}
+  try{await navigator.clipboard.writeText(txt);dlg('Edits copied','<p>Paste them into your chat with Claude. Claude will make your finished video and put it in the <b>FINAL</b> folder.</p><p class="cap">'+capNote()+'</p>')}
   catch(e){dlg('Copy your edits','<p>Select all of this and copy it, then paste it to Claude:</p><textarea style="width:100%;height:160px;font-size:12px">'+esc(txt)+'</textarea>')}}
 /* ---------- chat with Claude ---------- */
 function say(t,who){const d=document.createElement('div');d.className='bub '+who;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=$('log').scrollHeight;return d}
@@ -639,7 +681,7 @@ $('chatF').addEventListener('submit',async e=>{e.preventDefault();const text=$('
 - A word is removed when its middle falls inside a cut with on:true.
 Rules: keep cuts tight, with no dead air between sentences. When you cut words, cut from 0.04s after the end of the word before them to 0.04s before the start of the word after them. Never cut part of a word. To put something back, set on:false on the cut instead of deleting it. Keep everything the person did not ask to change exactly as it is. Only use overlay files from the list. If the request is unclear, change nothing and ask a short question.
 ${TEXT?`- texts: text on screen, {text,s,e,style,size,y}. style is "white" (black text on a white box), "black" (white text on a black box) or "outline" (white text with a black outline). size is s, m or l. y is where the middle of the text sits, 0 is the top of the screen and 1 the bottom (0.2 is the usual spot near the top). Use \\n in text for a new line. Only black and white looks exist; if they ask for another colour, use the closest of the three and say so.
-If they ask for closed captions (every word on screen), set cuts, overlays and texts to null and tell them captions get added in TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts, overlays and texts to null and tell them to ask Claude in their regular Claude chat.`:`If they ask for text on screen, a text hook or captions, set cuts and overlays to null and tell them those are left out on purpose: they add their text-on-screen hook and captions right inside TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.`}
+If they ask for closed captions (every word on screen), set cuts, overlays and texts to null and tell them to open the Captions tab and turn on Put captions in my video (or add them in TikTok when they post). If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts, overlays and texts to null and tell them to ask Claude in their regular Claude chat.`:`If they ask for text on screen, a text hook or captions, set cuts and overlays to null and tell them those are left out on purpose: they add their text-on-screen hook and captions right inside TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.`}
 Overlay files: ${JSON.stringify(V.ovs.map(f=>({file:f.file,name:f.name,kind:f.kind})))}
 Transcript (index|start-end|word):
 ${words||'(no transcript)'}

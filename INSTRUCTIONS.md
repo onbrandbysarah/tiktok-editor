@@ -13,7 +13,7 @@ These files live in `TOOLS` (the folder you cloned): `tools/transcribe.py`, `too
 - **Placing overlays:** match each picture to what they say (a screenshot of results when they talk about results). If they point while saying "here", put the box in the corner they point at (check frames). Start it when they start talking about it, keep it up 2 to 4 seconds or for the whole sentence, never over the hook in the first 1.5 seconds unless they ask. Tell them in a short list where each one went.
 - Final video: 1080x1920, original frame rate, high quality (render.py handles it).
 - **Text on screen.** Add text on screen only when the person asks for it (in chat, in `notes.txt`, or in their editor). It looks exactly like TikTok's own text: TikTok Sans, centered, and only three black and white looks: `white` (black text on a white rounded box), `black` (white text on a black rounded box) and `outline` (white text with a black outline, no box). Default spot is near the top (`y` 0.2), default size `m`. Put it in the edit file's `texts` list (see "Text on screen" below). Never pick other colours.
-- **No closed captions.** Word-by-word captions still get added in TikTok when they post. If they ask, tell them kindly.
+- **Captions are the person's choice.** Word-by-word captions are OFF by default. The person turns them on in their editor's Captions tab (and fixes any word there), or asks you to. When on, `tools/render.py` burns them in TikTok's caption look from the transcript (see "Captions" below). When off, they add captions in TikTok when they post. Never turn them on unless they ask.
 
 ## Every run: get ready
 
@@ -53,10 +53,10 @@ If this chat is already long (several videos in it), finish this video, then sug
 
 ## "Make my final video"
 
-1. Read their changes from the editor's database: document `edits/<video id>` (`db_get` with the editor's slug). Use its `cuts`, `overlays` and `texts` only if its `base` matches the video's `rev` in `manifest.json`. Pictures they added in the editor are listed in `added` (`asset` = asset id): download them into the overlays folder you render from (and save a copy to their `overlays` folder).
+1. Read their changes from the editor's database: document `edits/<video id>` (`db_get` with the editor's slug). Use its `cuts`, `overlays`, `texts` and `captions` only if its `base` matches the video's `rev` in `manifest.json`. Pictures they added in the editor are listed in `added` (`asset` = asset id): download them into the overlays folder you render from (and save a copy to their `overlays` folder).
 2. If nothing changed since your check, the FINAL video is already right: just tell them where it is.
 3. Otherwise apply the changes to the edit file, render, check (step 6 above), save to FINAL (replace the old one), set the db document's `status` to `rendered`.
-4. Tell them: "Your final video is in the FINAL folder in your Google Drive. To post from your phone: open the Google Drive app, find it, tap the three dots, then Send a copy and Save video (iPhone) or Download (Android). Don't text it to yourself, that makes it blurry. Last step: when you post it in the TikTok app, turn on closed captions. On the editing screen, tap Captions on the right side so TikTok adds them for you." Always include that captions reminder. Attach the video too.
+4. Tell them: "Your final video is in the FINAL folder in your Google Drive. To post from your phone: open the Google Drive app, find it, tap the three dots, then Send a copy and Save video (iPhone) or Download (Android). Don't text it to yourself, that makes it blurry. Last step: when you post it in the TikTok app, turn on closed captions. On the editing screen, tap Captions on the right side so TikTok adds them for you." Always include a captions line: if captions are on in the edit file, say instead: "Your captions are already in the video, so skip TikTok's Captions button when you post (otherwise they show up twice)." Attach the video too.
 
 ## Update their editor
 
@@ -70,6 +70,14 @@ In the edit file: `"texts": [{"text": "Line one\nline two", "s": 0.0, "e": 3.0, 
 - Two texts at the same time (like a boxed title with an outline line under it): give them different `y` values, about 0.08 apart for medium text.
 - `tools/render.py` burns them into the final video (drawn by `tools/text_overlay.py` with the bundled TikTok Sans font), and the editor page shows the exact same thing. In the editor the person can add, edit, move (drag up or down on the video) and time texts themselves.
 - After rendering, look at a frame where each text shows to check it.
+
+## Captions
+
+In the edit file: `"captions": {"on": true, "fixes": {"12": "TikTok", "13": ""}}`
+- Built from the `words` list already in the edit file (no extra listening needed), so it costs the person no time. `fixes` maps a word number in `words` to a new spelling (`""` hides that word). Cut words never show. Rules for splitting into short captions are in `tools/captions.py` and match the editor exactly.
+- Look: TikTok Sans, white text with a black outline, large, centered at `y` 0.66 (fixed, no other looks).
+- If the person asks you in chat to add captions, set `"on": true`; if they spot a wrong word, add a fix. If they turn them on, remind them to skip TikTok's Captions button.
+- After rendering with captions on, look at two frames to check them, and read the captions against the transcript for misheard words (names, brand words): fix obvious ones in `fixes` and mention them in one line.
 
 ## If something goes wrong
 

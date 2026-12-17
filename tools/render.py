@@ -2,7 +2,8 @@
 
 python render.py RAW EDIT_JSON OVERLAY_DIR OUT.mp4 [--proxy]
 EDIT_JSON: {"duration", "cuts":[{s,e,on}], "overlays":[{file,s,e,style:full|pip,corner:tl|tr|bl|br}],
-            "texts":[{text,s,e,style:white|black|outline,size:s|m|l,y}]}   (texts: see text_overlay.py)
+            "texts":[{text,s,e,style:white|black|outline,size:s|m|l,y}], "words":[...],
+            "captions":{on,fixes}}   (texts: see text_overlay.py, captions: see captions.py)
 Overlay times are in source (raw clip) seconds.
 --proxy makes a small uncut 720p preview for the editor instead.
 """
@@ -10,6 +11,7 @@ import json, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import text_overlay  # noqa: E402
+import captions  # noqa: E402
 
 W, H = 1080, 1920
 PIP_W = 432            # 40% of width
@@ -160,6 +162,27 @@ def main():
         f.append(f"[{idx}:v]format=rgba[t{k}]")
         f.append(f"[{last}][t{k}]overlay=x=0:y=0:enable='between(t,{a:.3f},{b:.3f})':eof_action=pass:format=auto[x{k}]")
         last = f"x{k}"
+    # word-by-word captions: one picture per caption, played as one image sequence on top
+    caps = captions.chunks(E)
+    if caps:
+        blank = os.path.join(tmp, "blank.png")
+        Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(blank)
+        lines, t = ["ffconcat version 1.0"], 0.0
+        for k, c in enumerate(caps):
+            if c["s"] - t > 0.001:
+                lines += [f"file '{blank}'", f"duration {c['s'] - t:.3f}"]
+            png = os.path.join(tmp, f"c{k}.png")
+            text_overlay.make_png({"text": c["text"], "style": captions.STYLE, "size": captions.SIZE, "y": captions.Y}, png)
+            lines += [f"file '{png}'", f"duration {c['e'] - c['s']:.3f}"]
+            t = c["e"]
+        lines += [f"file '{blank}'", f"duration {max(0.1, final - t + 0.5):.3f}", f"file '{blank}'"]
+        cl = os.path.join(tmp, "caps.txt")
+        open(cl, "w").write("\n".join(lines) + "\n")
+        inputs += ["-f", "concat", "-safe", "0", "-i", cl]
+        idx = sum(1 for z in inputs if z == "-i") - 1
+        f.append(f"[{idx}:v]fps={fps},format=rgba[cap]")
+        f.append(f"[{last}][cap]overlay=x=0:y=0:eof_action=pass:format=auto[cc]")
+        last = "cc"
     if last != "b0":
         f[-1] = f[-1].rsplit("[", 1)[0] + "[v]"
     if last == "b0":
@@ -172,7 +195,7 @@ def main():
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-t", f"{final:.3f}", out],
                    check=True)
     print(json.dumps({"out": out, "final_seconds": round(final, 2), "cuts": len(m), "overlays": len(E.get("overlays", [])),
-                      "texts": len(E.get("texts", []))}))
+                      "texts": len(E.get("texts", [])), "captions": len(caps)}))
 
 
 if __name__ == "__main__":
