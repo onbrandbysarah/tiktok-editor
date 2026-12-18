@@ -30,7 +30,7 @@ def main():
                     "--proxy"], check=True)
     if os.path.getsize(os.path.join(d, "video.mp4")) > 30e6:   # artifact files must stay under 32 MB
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(d, "video.mp4"), "-vf", "scale=540:-2",
-                        "-c:v", "libx264", "-crf", "30", "-preset", "veryfast", "-c:a", "aac", "-b:a", "64k",
+                        "-c:v", "libx264", "-crf", "30", "-preset", "veryfast", "-g", "8", "-bf", "0", "-c:a", "aac", "-b:a", "64k",
                         "-movflags", "+faststart", os.path.join(d, "v2.mp4")], check=True)
         os.replace(os.path.join(d, "v2.mp4"), os.path.join(d, "video.mp4"))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", os.path.join(d, "video.mp4"), "-frames:v", "1",

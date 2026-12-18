@@ -16,10 +16,32 @@ def main():
     raw, wj, out = sys.argv[1:4]
     W = json.load(open(wj))
     words = W["words"]
-    pauses, dur = autocut.cuts(raw, air=0.08, mingap=0.28)   # keep a short natural beat, like TikTok
+    pauses, dur = autocut.cuts(raw, air=0.03, mingap=0.12)   # really tight: next sentence starts right away
     pauses = [c for c in autocut.protect(pauses, words) if c["e"] - c["s"] >= 0.1]
     for c in pauses:
         c.pop("tail", None)
+    # really tight joins: also cut breaths and air between words that the quiet-finder keeps
+    # (end of one word -> start of the next, keeping a hair so word endings aren't clipped)
+    # Whisper's word edges can be a little off, so both ends are pulled back out of any sound
+    # louder than a breath (the voice itself) and keep 0.03s of room.
+    db, hop, _ = autocut.envelope(raw)
+    import numpy as np
+    voice = np.percentile(db, 90) - 15
+    def loud(t):
+        i = int(t / hop)
+        return 0 <= i < len(db) and db[i] > voice
+    for a, b in zip(words, words[1:]):
+        if b["s"] - a["e"] >= 1.2 or a["e"] - a["s"] >= 1.2 or b["e"] - b["s"] >= 1.2:
+            continue
+        s, e = a["e"] + 0.03, b["s"] - 0.03
+        while s < e and (loud(s) or loud(s - 0.01)):
+            s += 0.01
+        s += 0.03
+        while e > s and (loud(e) or loud(e + 0.01)):
+            e -= 0.01
+        e -= 0.03
+        if e - s >= 0.1:
+            pauses.append({"s": round(s, 3), "e": round(e, 3), "why": "pause", "on": True})
     fill = []
     for i, w in enumerate(words):
         if FILLER.match(w["w"]):

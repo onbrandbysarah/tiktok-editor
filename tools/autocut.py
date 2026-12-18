@@ -74,8 +74,8 @@ def protect(cuts, words, pad=0.05):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    air = float(args[args.index("--air") + 1]) if "--air" in args else 0.08
-    mn = float(args[args.index("--min") + 1]) if "--min" in args else 0.28
+    air = float(args[args.index("--air") + 1]) if "--air" in args else 0.03
+    mn = float(args[args.index("--min") + 1]) if "--min" in args else 0.12
     c, d = cuts(args[0], air, mn)
     if "--words" in args:
         c = protect(c, json.load(open(args[args.index("--words") + 1])))

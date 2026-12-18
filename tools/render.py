@@ -26,10 +26,10 @@ FADE = 0  # 0 = pictures just appear and disappear
 # slivers between two cuts, and the sound is cross-faded at every join so it never clicks or dips.
 MIN_CUT = 0.12    # a cut shorter than this only makes the picture jump: skip it
 MIN_KEEP = 0.30   # a kept piece shorter than this flashes by: cut it together with its neighbours
-XF = 0.04         # seconds of sound cross-fade at each join
+XF = 0.02         # seconds of sound cross-fade at each join (just enough to stop clicks)
 
 
-def merged(cuts, dur=None):
+def merged(cuts, dur=None, words=()):
     c = sorted([(x["s"], x["e"]) for x in cuts if x.get("on", True) and x["e"] > x["s"]])
     m = []
     for s, e in c:
@@ -41,7 +41,8 @@ def merged(cuts, dur=None):
     m = [x for x in m if x[1] - x[0] >= MIN_CUT or edge(*x)]
     out = []
     for s, e in m:
-        if out and s - out[-1][1] < MIN_KEEP:
+        # merge only when the sliver between two cuts holds no spoken word
+        if out and s - out[-1][1] < MIN_KEEP and not any(out[-1][1] < (w["s"] + w["e"]) / 2 < s for w in words):
             out[-1][1] = e
         else:
             out.append([s, e])
@@ -104,11 +105,12 @@ def main():
     E = json.load(open(ej))
     if "--proxy" in sys.argv:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-map", "0:v:0", "-map", "0:a:0", "-vf", pre + "scale=720:-2",
-                        "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+                        "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                        "-g", "8", "-bf", "0",   # keyframe every ~0.25s so the editor jumps over cuts without stalling "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out], check=True)
         return
     dur = float(E["duration"])
-    m = merged(E.get("cuts", []), dur)
+    m = merged(E.get("cuts", []), dur, E.get("words") or [])
     E["cuts"] = [{"s": s, "e": e, "on": True} for s, e in m]   # captions use the same smoothed cuts
     keep, t = [], 0.0
     for s, e in m:
