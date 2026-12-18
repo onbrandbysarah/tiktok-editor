@@ -1,11 +1,13 @@
 """Get a video ready to show in the person's TikTok editor.
 
-python prepare_review.py RAW EDIT.json OVERLAY_DIR VIDEO_NAME BUNDLE_DIR
+python prepare_review.py RAW EDIT.json OVERLAY_DIR VIDEO_NAME BUNDLE_DIR [--drop id1,id2]
 Writes into BUNDLE_DIR (a copy of the editor files):
   v/<id>/video.mp4   small 720p preview of the uncut clip (the editor skips cuts live)
   v/<id>/edit.json   the edit file
   v/<id>/thumb.jpg, v/<id>/ov-N.jpg (or .mp4)
 and adds/updates the video in BUNDLE_DIR/manifest.json (newest first, last 6 kept).
+--drop: ids of videos the person deleted in their editor (db docs edits/<id> with `removed`);
+they leave manifest.json and their v/<id>/ folders are listed in remove_old.
 Prints the files to publish.
 """
 import json, os, re, subprocess, sys, time
@@ -20,7 +22,13 @@ def slug(s):
 
 
 def main():
-    raw, ej, odir, name, bundle = sys.argv[1:6]
+    args = sys.argv[1:]
+    drop = set()
+    if "--drop" in args:
+        i = args.index("--drop")
+        drop = {x for x in args[i + 1].split(",") if x}
+        del args[i:i + 2]
+    raw, ej, odir, name, bundle = args[:5]
     vid_id = slug(name)
     rel = f"v/{vid_id}"
     d = os.path.join(bundle, rel)
@@ -63,11 +71,12 @@ def main():
     cutmap = json.loads(r.stdout.strip().splitlines()[-1])["cuts"]
     mp = os.path.join(bundle, "manifest.json")
     man = json.load(open(mp)) if os.path.exists(mp) else {"videos": []}
-    man["videos"] = [v for v in man["videos"] if v["id"] != vid_id]
+    dropped = [v for v in man["videos"] if v["id"] in drop and v["id"] != vid_id]
+    man["videos"] = [v for v in man["videos"] if v["id"] != vid_id and v["id"] not in drop]
     man["videos"].insert(0, {"id": vid_id, "name": name, "rev": str(int(time.time())), "video": f"{rel}/video.mp4",
                              "edit": f"{rel}/edit.json", "thumb": f"{rel}/thumb.jpg", "overlays": ovs,
                              "cut": f"{rel}/cut.mp4", "cutmap": cutmap})
-    removed = man["videos"][6:]
+    removed = dropped + man["videos"][6:]
     man["videos"] = man["videos"][:6]
     json.dump(man, open(mp, "w"))
     out = ["manifest.json"] + [f"{rel}/{x}" for x in sorted(os.listdir(d))]

@@ -94,6 +94,11 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
 .pill.need{background:var(--pink);color:var(--coral)}
 .pill.done{background:var(--mid);color:#fff}
 .card .meta{display:block;font-size:13px;color:var(--soft);margin-top:6px}
+.cw{position:relative;display:flex;flex-direction:column}.cw>.card{flex:1}
+.cw .del{position:absolute;top:10px;right:10px;width:44px;height:44px;min-height:0;padding:0;display:grid;place-items:center;border-radius:50%;background:#ffffffee;border-color:#fff;color:var(--mid);box-shadow:0 2px 8px #0004}
+.cw .del:hover{background:var(--coral);border-color:var(--coral);color:#fff}
+.dlg .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;background:none;padding:0;border:0}
+.dlg .row .no{background:var(--coral);border-color:var(--coral);color:#fff}
 </style>
 <section id="lib" class="lib hide">
   <h2>Your videos</h2>
@@ -338,6 +343,7 @@ label.btn input{position:absolute;opacity:0;width:1px;height:1px}
   <details><summary>&copy; 2026 On Brand by Sarah. All rights reserved. Terms of use</summary>
   <p>This editor, including its design, code, workflow and content, is the proprietary property of On Brand by Sarah and is licensed solely for the personal use of the individual to whom it was provided. It may not be copied, reproduced, duplicated, modified, distributed, shared, sublicensed, resold or used to create derivative works, in whole or in part, without prior written permission from On Brand by Sarah. Any unauthorized use is a violation of these terms and may result in immediate termination of access and legal action, including claims for damages and injunctive relief.</p></details>
 </footer>
+<div class="dlg hide" id="ask" role="dialog" aria-modal="true" aria-labelledby="askT"><div class="in"><h3 id="askT">Delete this video from your editor?</h3><p><b id="askN"></b></p><p>Only do this once you've posted it. Your final video stays safe in the <b>FINAL</b> folder in your Google Drive.</p><div class="row"><button class="no" id="askY">Yes, delete it</button><button id="askX">Keep it</button></div></div></div>
 <div class="dlg hide" id="dlg"><div class="in"><h3 id="dlgT"></h3><div id="dlgB"></div><p><button class="dk" id="dlgX">Got it</button></p></div></div>
 <script>
 {
@@ -378,17 +384,33 @@ async function boot(){
   if(sample){$('chatBox').classList.remove('hide');$('tabChat').classList.remove('hide')}
   if(!db)$('copy').classList.remove('hide');
   if(db){for(const v of videos){try{const sn=await db.doc('edits/'+v.id).get();if(sn.exists)remote[v.id]={...sn.data()}}catch(e){}}}
-  if(videos.length===1)openV(videos[0]);else showLib();
+  const vs=shown();if(!vs.length)return empty();
+  if(vs.length===1&&!status(vs[0])[0])openV(vs[0]);else showLib();
 }
 
 /* ---------- library ---------- */
+/* a deleted video is hidden while its rev matches (if Claude loads it again later, it comes back) */
+const gone=v=>!!remote[v.id]?.removed&&remote[v.id].removed===v.rev;
+const shown=()=>videos.filter(v=>!gone(v));
 function status(v){const st=remote[v.id]?.status;return st==='approved'?['done','Approved']:st==='rendered'?['done','Finished']:['','Ready to review']}
 function showLib(){
   $('intro').classList.add('hide');$('ed').classList.add('hide');$('act').classList.add('hide');$('back').classList.add('hide');$('lib').classList.remove('hide');
-  $('ttl').textContent='TikTok editor';vid.pause();$('libsub').textContent=videos.length+' videos ready. Pick one to review it.';
-  $('grid').innerHTML=videos.map((v,i)=>{const[c,t]=status(v);return `<button class="card" data-i="${i}"><div class="th" style="${v.thumb?`background-image:url('${encodeURI(v.thumb)}')`:''}"></div><div class="bd"><h3>${esc(v.name)}</h3><span class="pill ${c}">${t}</span><span class="meta">${v.overlays?.length||0} overlay${v.overlays?.length==1?'':'s'}</span></div></button>`}).join('');
+  $('ttl').textContent='TikTok editor';vid.pause();const vs=shown();if(!vs.length)return empty();
+  $('libsub').textContent=(vs.length===1?'1 video':vs.length+' videos')+'. Pick one to review it.'+(db?' Done posting one? Tap the trash can to delete it.':'');
+  const bin='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>';
+  $('grid').innerHTML=vs.map(v=>{const[c,t]=status(v);return `<div class="cw"><button class="card" data-id="${esc(v.id)}"><div class="th" style="${v.thumb?`background-image:url('${encodeURI(v.thumb)}')`:''}"></div><div class="bd"><h3>${esc(v.name)}</h3><span class="pill ${c}">${t}</span><span class="meta">${v.overlays?.length||0} overlay${v.overlays?.length==1?'':'s'}</span></div></button>${db?`<button class="del" data-id="${esc(v.id)}" aria-label="Delete ${esc(v.name)}" title="Delete">${bin}</button>`:''}</div>`}).join('');
 }
-$('grid').addEventListener('click',e=>{const c=e.target.closest('.card');if(c)openV(videos[+c.dataset.i])});
+function empty(){$('lib').classList.add('hide');$('ed').classList.add('hide');$('act').classList.add('hide');$('back').classList.add('hide');$('intro').classList.remove('hide');vid.pause();
+  $('ttl').textContent='TikTok editor';$('introT').textContent='No videos waiting for review.';$('introP').textContent='Here\'s how to get one in here:';$('introS').classList.remove('hide')}
+const byId=id=>videos.find(v=>v.id===id);
+let delV=null;
+$('grid').addEventListener('click',e=>{const d=e.target.closest('.del');if(d){delV=byId(d.dataset.id);if(!delV)return;$('askN').textContent=delV.name;$('ask').classList.remove('hide');$('askX').focus();return}
+  const c=e.target.closest('.card');if(c)openV(byId(c.dataset.id))});
+$('askX').addEventListener('click',()=>{$('ask').classList.add('hide');delV=null});
+$('askY').addEventListener('click',async()=>{const v=delV;$('ask').classList.add('hide');delV=null;if(!v||!db)return;
+  const data={...(remote[v.id]||{}),removed:v.rev,removedAt:new Date().toString()};
+  try{await db.doc('edits/'+v.id).set(data);remote[v.id]=data;showLib()}catch(e){dlg('Couldn\'t delete it','<p>Something went wrong. Try again in a moment, or ask Claude to delete it for you.</p>')}});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('ask').classList.contains('hide'))$('askX').click()});
 $('back').addEventListener('click',showLib);
 
 /* ---------- open a video ---------- */
@@ -400,7 +422,7 @@ async function openV(v){
   E.words=E.words||[];E.cuts=E.cuts||[];E.captions={on:E.captions?.on===true,fixes:{...(E.captions?.fixes||{})}};E.texts=(TEXT&&E.texts||[]).map(x=>({style:'white',size:'m',y:.2,...x}));selT=null;E.overlays=(E.overlays||[]).map(o=>({style:'pip',corner:'tr',...o}));
   for(const o of E.overlays){if(o.time==='output'){o.s=srcT(o.s);o.e=srcT(o.e)}o.time='source'}
   $('noedit').textContent='';
-  $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
+  $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',!db&&shown().length<2);
   $('ttl').textContent=v.name;
   const st=rm?.status;$('msg').textContent=st==='approved'?'You approved this one. Tell Claude "make my final video" if you haven\'t yet.':db?'Your changes save automatically.':'Changes stay on this page. Use Copy edits for Claude when you\'re done.';
   CM=null;curSrc=null;
