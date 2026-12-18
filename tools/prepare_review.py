@@ -30,7 +30,7 @@ def main():
                     "--proxy"], check=True)
     if os.path.getsize(os.path.join(d, "video.mp4")) > 30e6:   # artifact files must stay under 32 MB
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(d, "video.mp4"), "-vf", "scale=540:-2",
-                        "-c:v", "libx264", "-crf", "30", "-preset", "veryfast", "-c:a", "aac", "-b:a", "64k",
+                        "-c:v", "libx264", "-crf", "30", "-preset", "veryfast", "-g", "8", "-bf", "0", "-c:a", "aac", "-b:a", "64k",
                         "-movflags", "+faststart", os.path.join(d, "v2.mp4")], check=True)
         os.replace(os.path.join(d, "v2.mp4"), os.path.join(d, "video.mp4"))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1", "-i", os.path.join(d, "video.mp4"), "-frames:v", "1",
@@ -57,11 +57,16 @@ def main():
                             os.path.join(d, f"ov-{n}.mp4")], check=True)
             ovs.append({"file": "overlays/" + f, "name": f, "kind": "video", "url": f"{rel}/ov-{n}.mp4"})
     json.dump(E, open(os.path.join(d, "edit.json"), "w"))
+    # the cut version too, so the editor plays exactly what the final video will be
+    r = subprocess.run([sys.executable, os.path.join(HERE, "render.py"), raw, ej, odir, os.path.join(d, "cut.mp4"),
+                        "--preview"], check=True, capture_output=True, text=True)
+    cutmap = json.loads(r.stdout.strip().splitlines()[-1])["cuts"]
     mp = os.path.join(bundle, "manifest.json")
     man = json.load(open(mp)) if os.path.exists(mp) else {"videos": []}
     man["videos"] = [v for v in man["videos"] if v["id"] != vid_id]
     man["videos"].insert(0, {"id": vid_id, "name": name, "rev": str(int(time.time())), "video": f"{rel}/video.mp4",
-                             "edit": f"{rel}/edit.json", "thumb": f"{rel}/thumb.jpg", "overlays": ovs})
+                             "edit": f"{rel}/edit.json", "thumb": f"{rel}/thumb.jpg", "overlays": ovs,
+                             "cut": f"{rel}/cut.mp4", "cutmap": cutmap})
     removed = man["videos"][6:]
     man["videos"] = man["videos"][:6]
     json.dump(man, open(mp, "w"))

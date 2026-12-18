@@ -22,7 +22,14 @@ SHADOW = False
 FADE = 0  # 0 = pictures just appear and disappear
 
 
-def merged(cuts):
+# Smooth cuts (like TikTok's own editor): no blink-and-you-miss-it cuts, no tiny leftover
+# slivers between two cuts, and the sound is cross-faded at every join so it never clicks or dips.
+MIN_CUT = 0.12    # a cut shorter than this only makes the picture jump: skip it
+MIN_KEEP = 0.30   # a kept piece shorter than this flashes by: cut it together with its neighbours
+XF = 0.02         # seconds of sound cross-fade at each join (just enough to stop clicks)
+
+
+def merged(cuts, dur=None, words=()):
     c = sorted([(x["s"], x["e"]) for x in cuts if x.get("on", True) and x["e"] > x["s"]])
     m = []
     for s, e in c:
@@ -30,7 +37,16 @@ def merged(cuts):
             m[-1][1] = max(m[-1][1], e)
         else:
             m.append([s, e])
-    return m
+    edge = lambda s, e: s <= 0.001 or (dur is not None and e >= dur - 0.001)
+    m = [x for x in m if x[1] - x[0] >= MIN_CUT or edge(*x)]
+    out = []
+    for s, e in m:
+        # merge only when the sliver between two cuts holds no spoken word
+        if out and s - out[-1][1] < MIN_KEEP and not any(out[-1][1] < (w["s"] + w["e"]) / 2 < s for w in words):
+            out[-1][1] = e
+        else:
+            out.append([s, e])
+    return out
 
 
 def out_t(t, m):
@@ -89,11 +105,17 @@ def main():
     E = json.load(open(ej))
     if "--proxy" in sys.argv:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-map", "0:v:0", "-map", "0:a:0", "-vf", pre + "scale=720:-2",
-                        "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
+                        "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26",
+                        "-g", "8", "-bf", "0",   # keyframe every ~0.25s so the editor jumps over cuts without stalling "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out], check=True)
         return
+    prev = "--preview" in sys.argv   # cut-only small video for the editor (it draws pictures/text itself)
+    if prev:
+        E = {**E, "overlays": [], "texts": [], "captions": {"on": False}}
+        fit = "scale=720:-2,setsar=1,"
     dur = float(E["duration"])
-    m = merged(E.get("cuts", []))
+    m = merged(E.get("cuts", []), dur, E.get("words") or [])
+    E["cuts"] = [{"s": s, "e": e, "on": True} for s, e in m]   # captions use the same smoothed cuts
     keep, t = [], 0.0
     for s, e in m:
         if s > t:
@@ -107,12 +129,18 @@ def main():
     # video: keep frames outside the cuts (light on memory, frame accurate)
     drop = "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in m) or "0"
     f.append(f"[0:v:0]select='not({drop})',setpts=N/({fps})/TB,{pre}{fit}format=yuv420p[b0]")
-    # audio: join the kept pieces with tiny fades so the joins don't click
+    # audio: each kept piece borrows XF/2 of sound on each side, then neighbours cross-fade
+    # over XF, so the joins are smooth and the length still matches the picture exactly
+    n, h = len(keep), XF / 2
     for i, (s, e) in enumerate(keep):
-        f.append(f"[0:a:0]atrim=start={s}:end={e},asetpts=PTS-STARTPTS,afade=t=in:d=0.012,"
-                 f"afade=t=out:st={max(0, e - s - 0.012):.3f}:d=0.012[a{i}]")
-    n = len(keep)
-    f.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]")
+        s2 = s - h if i > 0 else s
+        e2 = e + h if i < n - 1 else e
+        f.append(f"[0:a:0]atrim=start={max(0, s2):.4f}:end={min(dur, e2):.4f},asetpts=PTS-STARTPTS[a{i}]")
+    prev = "a0"
+    for i in range(1, n):
+        f.append(f"[{prev}][a{i}]acrossfade=d={XF}:c1=qsin:c2=qsin[x{i}]")
+        prev = f"x{i}"
+    f.append(f"[{prev}]anull[a]")
     last = "b0"
     for k, o in enumerate(E.get("overlays", [])):
         src = os.path.join(odir, os.path.basename(o["file"]))
@@ -189,11 +217,19 @@ def main():
         f[0] = f[0].replace("[b0]", "[v]")
     fs = os.path.join(tmp, "f.txt")
     open(fs, "w").write(";\n".join(f))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
+    if not prev:
+      subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
                     "-r", fps, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-t", f"{final:.3f}", out],
                    check=True)
+    if prev:
+        cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "8", "-bf", "0", "-pix_fmt", "yuv420p",
+               "-r", "30", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-t", f"{final:.3f}", out]
+        subprocess.run(cmd, check=True)
+        print(json.dumps({"out": out, "cuts": [[round(a, 3), round(b, 3)] for a, b in m]}))
+        return
     print(json.dumps({"out": out, "final_seconds": round(final, 2), "cuts": len(m), "overlays": len(E.get("overlays", [])),
                       "texts": len(E.get("texts", [])), "captions": len(caps)}))
 

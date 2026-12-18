@@ -350,7 +350,19 @@ const IMG=['png','jpg','jpeg','webp','gif'],VID=['mov','mp4','m4v','webm'];
 const fmt=(t,d=1)=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(d)};
 const WHY={pause:'Pause',filler:'Um',repeat:'Repeat',restart:'Restart',mistake:'Mistake',you:'Your cut'};
 let videos=[],V=null,E=null,hist=[],selOv=null,urls=[],dl=null,selT=null;
-const vid=$('vid');
+const vel=$('vid');
+/* When the cuts are still the ones Claude made, the editor plays Claude's ready-cut video (cut.mp4), so the
+   preview is exactly the final video. Everything else keeps working in times of the uncut clip: `vid` maps them. */
+let CM=null,curSrc=null;
+function cmOut(t){let r=t;for(const[s,e]of CM){if(t<=s)break;r-=Math.min(t,e)-s}return r}
+function cmSrc(o){let x=o;for(const[s,e]of CM){if(s>x)break;x+=e-s}return x}
+const vid={get currentTime(){return CM?cmSrc(vel.currentTime):vel.currentTime},set currentTime(t){vel.currentTime=CM?cmOut(t):t},
+  get paused(){return vel.paused},get duration(){return CM?(E&&E.duration)||vel.duration:vel.duration},play(){return vel.play()},pause(){return vel.pause()},
+  addEventListener(...a){return vel.addEventListener(...a)},set onloadedmetadata(f){vel.onloadedmetadata=f}};
+function sameCuts(){const m=merged(),c=V.cutmap;return !!c&&c.length===m.length&&m.every((x,i)=>Math.abs(x[0]-c[i][0])<.003&&Math.abs(x[1]-c[i][1])<.003)}
+function syncMode(){if(!V||!E)return;const useCut=!!V.cut&&$('skip').checked&&sameCuts(),want=useCut?V.cut:V.video;if(want===curSrc)return;
+  const t=curSrc?vid.currentTime:0,play=curSrc&&!vel.paused;CM=useCut?V.cutmap:null;curSrc=want;vel.src=want;
+  vel.addEventListener('loadedmetadata',()=>{vid.currentTime=t;if(play)vel.play().catch(()=>{})},{once:true})}
 
 /* ---------- load from Claude ---------- */
 let db=null,assets=null,sample=null,saveT=null,remote={};
@@ -391,12 +403,13 @@ async function openV(v){
   $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
   $('ttl').textContent=v.name;
   const st=rm?.status;$('msg').textContent=st==='approved'?'You approved this one. Tell Claude "make my final video" if you haven\'t yet.':db?'Your changes save automatically.':'Changes stay on this page. Use Copy edits for Claude when you\'re done.';
-  vid.src=v.video;
+  CM=null;curSrc=null;
   vid.onloadedmetadata=()=>{if(!E.duration)E.duration=vid.duration;renderAll();wave()};
   ovEls();renderAll();
 }
 /* ---------- cuts maths ---------- */
-function merged(){const c=E.cuts.filter(c=>c.on!==false&&c.e>c.s).map(c=>[c.s,c.e]).sort((a,b)=>a[0]-b[0]),m=[];for(const x of c){const l=m[m.length-1];if(l&&x[0]<=l[1])l[1]=Math.max(l[1],x[1]);else m.push([...x])}return m}
+/* same smoothing as tools/render.py: skip cuts under 0.12s, never leave a kept piece under 0.3s with no word in it */
+function merged(){const c=E.cuts.filter(c=>c.on!==false&&c.e>c.s).map(c=>[c.s,c.e]).sort((a,b)=>a[0]-b[0]),m=[];for(const x of c){const l=m[m.length-1];if(l&&x[0]<=l[1])l[1]=Math.max(l[1],x[1]);else m.push([...x])}const D=dur(),o=[];for(const x of m){if(x[1]-x[0]<.12&&x[0]>.001&&!(D&&x[1]>=D-.001))continue;const l=o[o.length-1];if(l&&x[0]-l[1]<.3&&!(E.words||[]).some(w=>{const c=(w.s+w.e)/2;return c>l[1]&&c<x[0]}))l[1]=x[1];else o.push(x)}return o}
 function srcT(o){/* output time to source time */let x=o;for(const[s,e]of merged()){if(s>x)break;x+=e-s}return x}
 function outT(t){let r=t;for(const[s,e]of merged()){if(t<=s)break;r-=Math.min(t,e)-s}return r}
 function inCut(t){for(const[s,e]of merged())if(t>=s&&t<e)return e;return null}
@@ -408,7 +421,8 @@ function undo(){const h=hist.pop();if(!h)return;const x=JSON.parse(h);E.cuts=x.c
 $('undo').addEventListener('click',undo);
 
 /* ---------- render ---------- */
-function renderAll(){stats();transcript();ovList();txList();capList();timeline();tick(true)}
+$('skip').addEventListener('change',()=>syncMode());
+function renderAll(){syncMode();stats();transcript();ovList();txList();capList();timeline();tick(true)}
 function stats(){$('sOrig').textContent=fmt(dur(),0);$('sFin').textContent=fmt(outT(dur()),1);$('sCuts').textContent=E.cuts.filter(c=>c.on!==false).length;$('sOv').textContent=E.overlays.length;$('sTx').textContent=E.texts.length}
 function transcript(){
   const W=E.words,cuts=[...E.cuts].map((c,i)=>({...c,i})).sort((a,b)=>a.s-b.s);let h='',ci=0;
@@ -679,7 +693,7 @@ $('chatF').addEventListener('submit',async e=>{e.preventDefault();const text=$('
 - cuts: parts removed from the video, {s,e,why,on}. on:false means the person put that part back. why is one of pause, filler, repeat, restart, mistake, you (use "you" for cuts you add now).
 - overlays: pictures shown on top of the video, {file,s,e,style,corner}. style "pip" is a small pop-up box, "full" covers the whole screen. corner is tl, tr, bl or br (top/bottom, left/right).
 - A word is removed when its middle falls inside a cut with on:true.
-Rules: keep cuts tight, with no dead air between sentences. When you cut words, cut from 0.04s after the end of the word before them to 0.04s before the start of the word after them. Never cut part of a word. To put something back, set on:false on the cut instead of deleting it. Keep everything the person did not ask to change exactly as it is. Only use overlay files from the list. If the request is unclear, change nothing and ask a short question.
+Rules: keep cuts really tight, so each sentence starts right after the last one with no dead air or breaths between. When you cut words, cut from 0.08s after the end of the word before them to 0.08s before the start of the word after them. Never cut part of a word. To put something back, set on:false on the cut instead of deleting it. Keep everything the person did not ask to change exactly as it is. Only use overlay files from the list. If the request is unclear, change nothing and ask a short question.
 ${TEXT?`- texts: text on screen, {text,s,e,style,size,y}. style is "white" (black text on a white box), "black" (white text on a black box) or "outline" (white text with a black outline). size is s, m or l. y is where the middle of the text sits, 0 is the top of the screen and 1 the bottom (0.2 is the usual spot near the top). Use \\n in text for a new line. Only black and white looks exist; if they ask for another colour, use the closest of the three and say so.
 If they ask for closed captions (every word on screen), set cuts, overlays and texts to null and tell them to open the Captions tab and turn on Put captions in my video (or add them in TikTok when they post). If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts, overlays and texts to null and tell them to ask Claude in their regular Claude chat.`:`If they ask for text on screen, a text hook or captions, set cuts and overlays to null and tell them those are left out on purpose: they add their text-on-screen hook and captions right inside TikTok when they post. If they ask for something else this editor can't do (making the final video, using files from their Google Drive, adding music), set cuts and overlays to null and tell them to ask Claude in their regular Claude chat.`}
 Overlay files: ${JSON.stringify(V.ovs.map(f=>({file:f.file,name:f.name,kind:f.kind})))}
