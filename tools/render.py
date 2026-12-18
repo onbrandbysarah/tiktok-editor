@@ -22,7 +22,14 @@ SHADOW = False
 FADE = 0  # 0 = pictures just appear and disappear
 
 
-def merged(cuts):
+# Smooth cuts (like TikTok's own editor): no blink-and-you-miss-it cuts, no tiny leftover
+# slivers between two cuts, and the sound is cross-faded at every join so it never clicks or dips.
+MIN_CUT = 0.12    # a cut shorter than this only makes the picture jump: skip it
+MIN_KEEP = 0.30   # a kept piece shorter than this flashes by: cut it together with its neighbours
+XF = 0.04         # seconds of sound cross-fade at each join
+
+
+def merged(cuts, dur=None):
     c = sorted([(x["s"], x["e"]) for x in cuts if x.get("on", True) and x["e"] > x["s"]])
     m = []
     for s, e in c:
@@ -30,7 +37,15 @@ def merged(cuts):
             m[-1][1] = max(m[-1][1], e)
         else:
             m.append([s, e])
-    return m
+    edge = lambda s, e: s <= 0.001 or (dur is not None and e >= dur - 0.001)
+    m = [x for x in m if x[1] - x[0] >= MIN_CUT or edge(*x)]
+    out = []
+    for s, e in m:
+        if out and s - out[-1][1] < MIN_KEEP:
+            out[-1][1] = e
+        else:
+            out.append([s, e])
+    return out
 
 
 def out_t(t, m):
@@ -93,7 +108,8 @@ def main():
                         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out], check=True)
         return
     dur = float(E["duration"])
-    m = merged(E.get("cuts", []))
+    m = merged(E.get("cuts", []), dur)
+    E["cuts"] = [{"s": s, "e": e, "on": True} for s, e in m]   # captions use the same smoothed cuts
     keep, t = [], 0.0
     for s, e in m:
         if s > t:
@@ -107,12 +123,18 @@ def main():
     # video: keep frames outside the cuts (light on memory, frame accurate)
     drop = "+".join(f"between(t,{s:.3f},{e:.3f})" for s, e in m) or "0"
     f.append(f"[0:v:0]select='not({drop})',setpts=N/({fps})/TB,{pre}{fit}format=yuv420p[b0]")
-    # audio: join the kept pieces with tiny fades so the joins don't click
+    # audio: each kept piece borrows XF/2 of sound on each side, then neighbours cross-fade
+    # over XF, so the joins are smooth and the length still matches the picture exactly
+    n, h = len(keep), XF / 2
     for i, (s, e) in enumerate(keep):
-        f.append(f"[0:a:0]atrim=start={s}:end={e},asetpts=PTS-STARTPTS,afade=t=in:d=0.012,"
-                 f"afade=t=out:st={max(0, e - s - 0.012):.3f}:d=0.012[a{i}]")
-    n = len(keep)
-    f.append("".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]")
+        s2 = s - h if i > 0 else s
+        e2 = e + h if i < n - 1 else e
+        f.append(f"[0:a:0]atrim=start={max(0, s2):.4f}:end={min(dur, e2):.4f},asetpts=PTS-STARTPTS[a{i}]")
+    prev = "a0"
+    for i in range(1, n):
+        f.append(f"[{prev}][a{i}]acrossfade=d={XF}:c1=qsin:c2=qsin[x{i}]")
+        prev = f"x{i}"
+    f.append(f"[{prev}]anull[a]")
     last = "b0"
     for k, o in enumerate(E.get("overlays", [])):
         src = os.path.join(odir, os.path.basename(o["file"]))

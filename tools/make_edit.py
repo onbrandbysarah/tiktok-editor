@@ -16,7 +16,7 @@ def main():
     raw, wj, out = sys.argv[1:4]
     W = json.load(open(wj))
     words = W["words"]
-    pauses, dur = autocut.cuts(raw, air=0.05, mingap=0.15)
+    pauses, dur = autocut.cuts(raw, air=0.08, mingap=0.28)   # keep a short natural beat, like TikTok
     pauses = [c for c in autocut.protect(pauses, words) if c["e"] - c["s"] >= 0.1]
     for c in pauses:
         c.pop("tail", None)

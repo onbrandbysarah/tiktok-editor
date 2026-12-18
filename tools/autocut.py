@@ -66,15 +66,16 @@ def protect(cuts, words, pad=0.05):
         if c["s"] <= 0.001 or c.get("tail"):
             keep.append(c); continue
         mid = (c["s"] + c["e"]) / 2
-        if any(w["s"] + pad < mid < w["e"] - pad for w in words):
+        # (a "word" over 1.2 s long is a Whisper timing glitch stretched over a silence: don't trust it)
+        if any(w["s"] + pad < mid < w["e"] - pad and w["e"] - w["s"] < 1.2 for w in words):
             continue
         keep.append(c)
     return keep
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    air = float(args[args.index("--air") + 1]) if "--air" in args else 0.05
-    mn = float(args[args.index("--min") + 1]) if "--min" in args else 0.15
+    air = float(args[args.index("--air") + 1]) if "--air" in args else 0.08
+    mn = float(args[args.index("--min") + 1]) if "--min" in args else 0.28
     c, d = cuts(args[0], air, mn)
     if "--words" in args:
         c = protect(c, json.load(open(args[args.index("--words") + 1])))
