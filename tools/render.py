@@ -1,10 +1,11 @@
 """Render a TikTok edit: cut, add overlays, export full quality.
 
 python render.py RAW EDIT_JSON OVERLAY_DIR OUT.mp4 [--proxy]
-EDIT_JSON: {"duration", "cuts":[{s,e,on}], "overlays":[{file,s,e,style:full|pip,corner:tl|tr|bl|br}],
+EDIT_JSON: {"duration", "cuts":[{s,e,on}], "overlays":[{file,s,e,style:full|pip,corner:tl|tr|bl|br,x,y}],
             "texts":[{text,s,e,style:white|black|outline,size:s|m|l,y}], "words":[...],
             "captions":{on,fixes}}   (texts: see text_overlay.py, captions: see captions.py)
-Overlay times are in source (raw clip) seconds.
+Overlay times are in source (raw clip) seconds. x,y (optional, pip only) put the middle of the
+box at that fraction of the screen width/height (dragged in the editor) and win over corner.
 --proxy makes a small uncut 720p preview for the editor instead.
 """
 import json, os, subprocess, sys, tempfile
@@ -19,6 +20,15 @@ PIP_MAXH = 1056        # 55% of height
 SIDE, TOP, BOTTOM = 54, 115, 154   # 5% / 6% / 8%
 BORDER, RADIUS, PAD = 0, 0, 0   # plain picture like TikTok's own overlay tool
 SHADOW = False
+
+
+def pip_xy(o, c, h):
+    """Top-left of a small box: dragged spot (x,y = its middle, 0-1) if set, else its corner."""
+    x, y = o.get("x"), o.get("y")
+    if isinstance(x, (int, float)) and isinstance(y, (int, float)):
+        return (min(max(round(x * W - PIP_W / 2), 0), W - PIP_W),
+                min(max(round(y * H - h / 2), 0), H - h))
+    return (SIDE if c[1] == "l" else W - SIDE - PIP_W), (TOP if c[0] == "t" else H - BOTTOM - h)
 FADE = 0  # 0 = pictures just appear and disappear
 
 
@@ -158,8 +168,7 @@ def main():
                 sc = f"scale={PIP_W}:-2,crop={PIP_W}:'min(ih,{PIP_MAXH})'"
                 ph = int(probe(src)[3] or 1920) * PIP_W // int(probe(src)[2] or 1080)
                 ph = min(ph, PIP_MAXH)
-                x = SIDE if c[1] == "l" else W - SIDE - PIP_W
-                y = TOP if c[0] == "t" else H - BOTTOM - ph
+                x, y = pip_xy(o, c, ph)
             inputs += ["-i", src]
             idx = sum(1 for z in inputs if z == "-i") - 1
             f.append(f"[{idx}:v]{sc},fps={fps},format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[o{k}]")
@@ -169,8 +178,8 @@ def main():
                 full_png(src, png); x, y = 0, 0
             else:
                 h = pip_png(src, png)
-                x = (SIDE if c[1] == "l" else W - SIDE - PIP_W) - PAD
-                y = (TOP if c[0] == "t" else H - BOTTOM - h) - PAD
+                x, y = pip_xy(o, c, h)
+                x, y = x - PAD, y - PAD
             inputs += ["-loop", "1", "-framerate", fps, "-t", f"{final + 0.5:.3f}", "-i", png]
             idx = sum(1 for z in inputs if z == "-i") - 1
             fade = (f",fade=t=in:st={a:.3f}:d={FADE}:alpha=1,fade=t=out:st={max(a, b - FADE):.3f}:d={FADE}:alpha=1"
