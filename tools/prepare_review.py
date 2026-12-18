@@ -57,11 +57,16 @@ def main():
                             os.path.join(d, f"ov-{n}.mp4")], check=True)
             ovs.append({"file": "overlays/" + f, "name": f, "kind": "video", "url": f"{rel}/ov-{n}.mp4"})
     json.dump(E, open(os.path.join(d, "edit.json"), "w"))
+    # the cut version too, so the editor plays exactly what the final video will be
+    r = subprocess.run([sys.executable, os.path.join(HERE, "render.py"), raw, ej, odir, os.path.join(d, "cut.mp4"),
+                        "--preview"], check=True, capture_output=True, text=True)
+    cutmap = json.loads(r.stdout.strip().splitlines()[-1])["cuts"]
     mp = os.path.join(bundle, "manifest.json")
     man = json.load(open(mp)) if os.path.exists(mp) else {"videos": []}
     man["videos"] = [v for v in man["videos"] if v["id"] != vid_id]
     man["videos"].insert(0, {"id": vid_id, "name": name, "rev": str(int(time.time())), "video": f"{rel}/video.mp4",
-                             "edit": f"{rel}/edit.json", "thumb": f"{rel}/thumb.jpg", "overlays": ovs})
+                             "edit": f"{rel}/edit.json", "thumb": f"{rel}/thumb.jpg", "overlays": ovs,
+                             "cut": f"{rel}/cut.mp4", "cutmap": cutmap})
     removed = man["videos"][6:]
     man["videos"] = man["videos"][:6]
     json.dump(man, open(mp, "w"))

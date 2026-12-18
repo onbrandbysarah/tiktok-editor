@@ -109,6 +109,10 @@ def main():
                         "-g", "8", "-bf", "0",   # keyframe every ~0.25s so the editor jumps over cuts without stalling "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out], check=True)
         return
+    prev = "--preview" in sys.argv   # cut-only small video for the editor (it draws pictures/text itself)
+    if prev:
+        E = {**E, "overlays": [], "texts": [], "captions": {"on": False}}
+        fit = "scale=720:-2,setsar=1,"
     dur = float(E["duration"])
     m = merged(E.get("cuts", []), dur, E.get("words") or [])
     E["cuts"] = [{"s": s, "e": e, "on": True} for s, e in m]   # captions use the same smoothed cuts
@@ -213,11 +217,19 @@ def main():
         f[0] = f[0].replace("[b0]", "[v]")
     fs = os.path.join(tmp, "f.txt")
     open(fs, "w").write(";\n".join(f))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
+    if not prev:
+      subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-profile:v", "high", "-pix_fmt", "yuv420p",
                     "-r", fps, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                     "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", "-t", f"{final:.3f}", out],
                    check=True)
+    if prev:
+        cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex_script", fs, "-map", "[v]", "-map", "[a]",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "8", "-bf", "0", "-pix_fmt", "yuv420p",
+               "-r", "30", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-t", f"{final:.3f}", out]
+        subprocess.run(cmd, check=True)
+        print(json.dumps({"out": out, "cuts": [[round(a, 3), round(b, 3)] for a, b in m]}))
+        return
     print(json.dumps({"out": out, "final_seconds": round(final, 2), "cuts": len(m), "overlays": len(E.get("overlays", [])),
                       "texts": len(E.get("texts", [])), "captions": len(caps)}))
 

@@ -350,7 +350,19 @@ const IMG=['png','jpg','jpeg','webp','gif'],VID=['mov','mp4','m4v','webm'];
 const fmt=(t,d=1)=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(d)};
 const WHY={pause:'Pause',filler:'Um',repeat:'Repeat',restart:'Restart',mistake:'Mistake',you:'Your cut'};
 let videos=[],V=null,E=null,hist=[],selOv=null,urls=[],dl=null,selT=null;
-const vid=$('vid');
+const vel=$('vid');
+/* When the cuts are still the ones Claude made, the editor plays Claude's ready-cut video (cut.mp4), so the
+   preview is exactly the final video. Everything else keeps working in times of the uncut clip: `vid` maps them. */
+let CM=null,curSrc=null;
+function cmOut(t){let r=t;for(const[s,e]of CM){if(t<=s)break;r-=Math.min(t,e)-s}return r}
+function cmSrc(o){let x=o;for(const[s,e]of CM){if(s>x)break;x+=e-s}return x}
+const vid={get currentTime(){return CM?cmSrc(vel.currentTime):vel.currentTime},set currentTime(t){vel.currentTime=CM?cmOut(t):t},
+  get paused(){return vel.paused},get duration(){return CM?(E&&E.duration)||vel.duration:vel.duration},play(){return vel.play()},pause(){return vel.pause()},
+  addEventListener(...a){return vel.addEventListener(...a)},set onloadedmetadata(f){vel.onloadedmetadata=f}};
+function sameCuts(){const m=merged(),c=V.cutmap;return !!c&&c.length===m.length&&m.every((x,i)=>Math.abs(x[0]-c[i][0])<.003&&Math.abs(x[1]-c[i][1])<.003)}
+function syncMode(){if(!V||!E)return;const useCut=!!V.cut&&$('skip').checked&&sameCuts(),want=useCut?V.cut:V.video;if(want===curSrc)return;
+  const t=curSrc?vid.currentTime:0,play=curSrc&&!vel.paused;CM=useCut?V.cutmap:null;curSrc=want;vel.src=want;
+  vel.addEventListener('loadedmetadata',()=>{vid.currentTime=t;if(play)vel.play().catch(()=>{})},{once:true})}
 
 /* ---------- load from Claude ---------- */
 let db=null,assets=null,sample=null,saveT=null,remote={};
@@ -391,13 +403,13 @@ async function openV(v){
   $('lib').classList.add('hide');$('intro').classList.add('hide');$('ed').classList.remove('hide');$('act').classList.remove('hide');$('back').classList.toggle('hide',videos.length<2);
   $('ttl').textContent=v.name;
   const st=rm?.status;$('msg').textContent=st==='approved'?'You approved this one. Tell Claude "make my final video" if you haven\'t yet.':db?'Your changes save automatically.':'Changes stay on this page. Use Copy edits for Claude when you\'re done.';
-  vid.src=v.video;
+  CM=null;curSrc=null;
   vid.onloadedmetadata=()=>{if(!E.duration)E.duration=vid.duration;renderAll();wave()};
   ovEls();renderAll();
 }
 /* ---------- cuts maths ---------- */
-/* same smoothing as tools/render.py: skip cuts under 0.12s, never leave a kept piece under 0.3s */
-function merged(){const c=E.cuts.filter(c=>c.on!==false&&c.e>c.s).map(c=>[c.s,c.e]).sort((a,b)=>a[0]-b[0]),m=[];for(const x of c){const l=m[m.length-1];if(l&&x[0]<=l[1])l[1]=Math.max(l[1],x[1]);else m.push([...x])}const D=dur(),o=[];for(const x of m){if(x[1]-x[0]<.12&&x[0]>.001&&!(D&&x[1]>=D-.001))continue;const l=o[o.length-1];if(l&&x[0]-l[1]<.3)l[1]=x[1];else o.push(x)}return o}
+/* same smoothing as tools/render.py: skip cuts under 0.12s, never leave a kept piece under 0.3s with no word in it */
+function merged(){const c=E.cuts.filter(c=>c.on!==false&&c.e>c.s).map(c=>[c.s,c.e]).sort((a,b)=>a[0]-b[0]),m=[];for(const x of c){const l=m[m.length-1];if(l&&x[0]<=l[1])l[1]=Math.max(l[1],x[1]);else m.push([...x])}const D=dur(),o=[];for(const x of m){if(x[1]-x[0]<.12&&x[0]>.001&&!(D&&x[1]>=D-.001))continue;const l=o[o.length-1];if(l&&x[0]-l[1]<.3&&!(E.words||[]).some(w=>{const c=(w.s+w.e)/2;return c>l[1]&&c<x[0]}))l[1]=x[1];else o.push(x)}return o}
 function srcT(o){/* output time to source time */let x=o;for(const[s,e]of merged()){if(s>x)break;x+=e-s}return x}
 function outT(t){let r=t;for(const[s,e]of merged()){if(t<=s)break;r-=Math.min(t,e)-s}return r}
 function inCut(t){for(const[s,e]of merged())if(t>=s&&t<e)return e;return null}
@@ -409,7 +421,8 @@ function undo(){const h=hist.pop();if(!h)return;const x=JSON.parse(h);E.cuts=x.c
 $('undo').addEventListener('click',undo);
 
 /* ---------- render ---------- */
-function renderAll(){stats();transcript();ovList();txList();capList();timeline();tick(true)}
+$('skip').addEventListener('change',()=>syncMode());
+function renderAll(){syncMode();stats();transcript();ovList();txList();capList();timeline();tick(true)}
 function stats(){$('sOrig').textContent=fmt(dur(),0);$('sFin').textContent=fmt(outT(dur()),1);$('sCuts').textContent=E.cuts.filter(c=>c.on!==false).length;$('sOv').textContent=E.overlays.length;$('sTx').textContent=E.texts.length}
 function transcript(){
   const W=E.words,cuts=[...E.cuts].map((c,i)=>({...c,i})).sort((a,b)=>a.s-b.s);let h='',ci=0;
