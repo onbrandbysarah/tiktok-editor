@@ -4,7 +4,7 @@
 import * as M from 'mediabunny';
 import * as C from './cuts.js';
 import * as Drafts from './drafts.js';
-import { lines, place } from './place.js';
+import { openings, place } from './place.js';
 import { finish } from './hear.js';
 
 const $ = id => document.getElementById(id);
@@ -117,7 +117,7 @@ function prep(file, hear = true) {
       const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(120), getSound(input)]);
       const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
       const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
-      return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000) };
+      return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000), rate: stats.averageBitrate || 0 };
     });
     x.opened.catch(() => {});
   }
@@ -130,17 +130,17 @@ async function open(files, pops = [], saved = null) {
   busy('Cutting your pauses', 'This takes a few seconds.');
   try {
     if (!window.VideoDecoder || !window.VideoEncoder) throw new Error('old');
-    const parts = [], sounds = [], envs = [], ears = []; let off = 0, fps = 15;
+    const parts = [], sounds = [], envs = [], ears = []; let off = 0, fps = 15, best = 0;
     for (const [i, file] of files.entries()) {
       if (many) $('busyP').textContent = `Opening take ${i + 1} of ${files.length}.`;
       const x = prep(file, !saved?.state.heard), o = await x.opened, { track, first, dur, mono } = o;
-      fps = Math.max(fps, o.fps); envs.push(o.env); sounds.push(o); ears.push(x);
+      fps = Math.max(fps, o.fps); best = Math.max(best, o.rate); envs.push(o.env); sounds.push(o); ears.push(x);
       parts.push({ track, off, dur, first, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) }); off = Math.round((off + dur) * 100) / 100;
     }
-    while (fps > 31) fps /= 2;                               // 60 frames a second takes twice as long to make, and TikTok looks the same at 30
+    fps = Math.min(60, [24, 25, 30, 50, 60].find(x => Math.abs(fps / x - 1) < .02) || fps);      // as smooth as they filmed it
     const chs = Math.max(...sounds.map(s => s.ch.length)), RATE = 48000;
     const ch = Array.from({ length: chs }, (_, c) => { const all = new Float32Array(Math.round(off * RATE)); sounds.forEach((s, i) => all.set((s.ch[c] || s.ch[0]).subarray(0, Math.round(s.dur * RATE)), Math.round(parts[i].off * RATE))); return all; });
-    V = { parts, files, dur: off, fps, rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [] };
+    V = { parts, files, dur: off, fps, best, rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [] };
     V.env.dur = off;
     words = []; pics = []; texts = []; caps = newCaps(); ops = []; splits = [...V.joins]; history = []; at = 0; selWord = selItem = selClip = null; openPanel = null; heard = 'working'; placing = false; draft = null;
     if (saved) { ({ words, pics, texts, caps, ops, splits } = saved.state); draft = saved.id; heard = saved.state.heard ? 'yes' : 'working'; }
@@ -236,8 +236,9 @@ async function hearing(ears) {
   try {
     const all = await Promise.all(ears.map(x => x.said));
     if (V !== v || me !== job) return;
+    const mono = new Float32Array(Math.round(V.dur * 16000)); for (const [i, x] of ears.entries()) mono.set((await x.opened).mono, Math.round(V.parts[i].off * 16000));
     whenFree(() => {
-      const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, all.map((h, i) => ({ ...h, off: V.parts[i].off })));
+      const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, all.map((h, i) => ({ ...h, off: V.parts[i].off })), mono);
       recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
       lookAtPops();
     });
@@ -255,7 +256,7 @@ function placePops(looks) {
 function lookAtPops() {
   if (!pics.some(p => p.auto)) return;
   placing = true; status();
-  const L = lines(live, K).map(l => l.text), mine = pics.filter(p => p.auto && !p.hint);
+  const L = openings(live, K).map(l => l.text), mine = pics.filter(p => p.auto && !p.hint);
   if (!worker || !mine.length || L.length < 2) return spotPops();
   const pictures = mine.map(p => { const m = media.get(p.id), c = copyOf(m.img, 224, 224), i = c.getContext('2d').getImageData(0, 0, 224, 224); return { id: p.id, data: i.data, width: 224, height: 224 }; });
   worker.postMessage({ type: 'look', id: job, pictures, lines: L });
@@ -781,9 +782,12 @@ $('make').onclick = async () => {
     await document.fonts.load('48px "TT Text"');
     AC ||= new (window.AudioContext || window.webkitAudioContext)();
     if (!await M.canEncodeAudio('aac', { numberOfChannels: V.ch.length, sampleRate: V.rate })) (await import('./vendor/mediabunny-aac-encoder.min.mjs')).registerAacEncoder();
-    const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false });
+    const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high';
+    // As sharp as what they filmed: plenty of detail, a little less for a very long video so the phone can hold it
+    let bitrate = Math.max(8e6, Math.min(Math.max(V.fps > 31 ? 24e6 : 16e6, Math.min(32e6, V.best * 1.2)), 2.8e9 / len));
+    while (bitrate > 8e6 && !await M.canEncodeVideo('avc', { width: W, height: H, bitrate })) bitrate *= .75;
     const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-    const pic = new M.CanvasSource(c, { codec: 'avc', bitrate: 12e6, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
+    const pic = new M.CanvasSource(c, { codec: 'avc', bitrate, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 256e3 });
     out.addVideoTrack(pic, { frameRate: V.fps }); out.addAudioTrack(snd); await out.start();
     const n = Math.floor(len * V.fps), step = 1 / V.fps, exact = new Map();
     const clipsUp = pics.filter(p => media.get(p.id).track).map(p => ({ p, m: media.get(p.id), up: span(p) }));

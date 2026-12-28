@@ -187,12 +187,27 @@ export function missed(env, words) {
   return out.filter(x => x.n >= 14).map(x => [r3(x.a * HOP), r3(x.b * HOP)]);
 }
 
+/** Short, soft noises with silence on both sides: a bumped phone, a chair, a sniff. Never a word: those are louder. */
+export function bumps(env) {
+  const P = pauses(env), out = [];
+  for (let i = -1; i < P.length; i++) {
+    const s = P[i]?.[1] ?? 0, e = P[i + 1]?.[0] ?? env.dur, still = p => !p || p[1] - p[0] > .4;
+    if (e - s < .03 || e - s > .6 || !still(P[i]) || !still(P[i + 1])) continue;
+    if (Math.max(...env.db.subarray(Math.round(s / HOP), Math.round(e / HOP))) < env.voice + 9) out.push([s, e]);
+  }
+  return out;
+}
+
 /** All cuts merged into clean [start, end] pairs. words[].off are the words to leave out. */
 export function allCuts(env, words, dur) {
   const cuts = [], P = pauses(env);
   const loud = t => env.db[Math.floor(t / HOP)] > env.voice;
   const real = w => w.e - w.s < 1.2;                       // a longer "word" is a timing glitch over a silence
+  // A tiny pause in the middle of a sentence is how people talk: cutting those is what makes a video choppy.
+  const beat = (s, e) => e - s < .28 && s > .001 && e < dur - .001 && !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');
+  for (const [s, e] of bumps(env)) if (!words.some(w => !w.off && w.s < e && w.e > s)) cuts.push([Math.max(0, s - .04), e + .04]);
   for (const [s, e] of P) {
+    if (beat(s, e)) continue;
     const mid = (s + e) / 2;
     // a short dip can be part of a word; a real quarter second of quiet never is
     if (e - s < .25 && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < w.e - .05)) continue;
@@ -211,7 +226,7 @@ export function allCuts(env, words, dur) {
       s += .03;
       while (e > s && (loud(e) || loud(e + HOP))) e -= HOP;
       e -= .06;
-      if (e - s >= .12) cuts.push([s, e]);
+      if (e - s >= .12 && !beat(s, e)) cuts.push([s, e]);
     }
   }
   return merge(cuts, dur, kept);

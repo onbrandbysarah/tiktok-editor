@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as C from '../cuts.js';
 import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
-import { place } from '../place.js';
+import { openings, place } from '../place.js';
 import { bestSpot } from '../spot.js';
 
 const say = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 }));
@@ -80,7 +80,7 @@ test('a sentence dropped halfway, and one said again with "it" or "that"', () =>
   assert.equal(left("No, I'm just I'm never gonna use the internet. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the internet. And like now");
   for (const s of ["Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
 });
-const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }]);
+const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }], p);
 test('hears each bit once and cuts a repeat at the pause', async () => {
   const asked = [], words = await hearAll(pcm, env, x => { asked.push(x.length / RATE); return 'now looking back'.split(' ').map((w, i) => ({ w, s: .2 + i * .9, e: 1.1 + i * .9 })); });
   assert.equal(asked.length, 1);
@@ -119,4 +119,24 @@ test('pop-ups stay off the face and go where a hand points', () => {
   assert.ok(over < .08, 'covers ' + over);
   const left = bestSpot({ w: .4, h: .12, faces: [face], point: { x: .15, y: .25, dx: -.2, dy: -1 } }), down = bestSpot({ w: .4, h: .12, faces: [face], point: { x: .8, y: .6, dx: .2, dy: 1 } });
   assert.ok(left.x < .3 && left.y < .2 && down.x > .7 && down.y > .65);
+});
+
+const asks = 'This is a test video. I want you to make a video of baby Mia pop up. Then I want you to make a video of Brian pop up. Make sure you cut out all my silent pauses.'.split(' ').map((w, i) => ({ w, s: i * .4, e: i * .4 + .35 }));
+const askK = [{ s: 0, e: 20, o: 0 }], when = w => +(asks.findIndex(x => x.w === w) * .4).toFixed(1);
+const ups = (items, looks) => place(items.map(x => ({ max: 4, ...x })), asks, askK, looks).map(x => +x.s.toFixed(1));
+test('a pop-up asked for out loud comes up at its name', () => {
+  const [mia, brian] = [when('baby'), when('Brian')];
+  assert.deepEqual(openings(asks, askK).filter(o => o.asked).map(o => o.text.replace(/\W+$/, '')), ['baby Mia', 'Brian']);
+  assert.deepEqual(ups([{}, {}]), [mia, brian]);
+  assert.deepEqual(ups([{ hint: 'when I say Brian' }, {}]), [brian, mia]);
+  assert.deepEqual(ups([{ hint: 'picture of Brian' }, { hint: 'Mya' }]), [brian, when('Mia')]);
+  const O = openings(asks, askK), like = k => O.map(o => o.asked && o.text.includes(k) ? .9 : .02);
+  assert.deepEqual(ups([{}, {}], [like('Brian'), like('Mia')]), [brian, mia]);
+  assert.deepEqual(ups([{}, {}], [O.map(() => .2), O.map(() => .2)]), [mia, brian]);
+});
+test('a pop-up goes on the emptier side, or by a hand held up, never over the face', () => {
+  const size = { w: .4, h: .3 }, right = [[.45, .3, .35, .2]], left = [[.15, .3, .35, .2]];
+  assert.ok(bestSpot({ ...size, faces: right }).x < .4); assert.ok(bestSpot({ ...size, faces: left }).x > .6);
+  assert.ok(bestSpot({ ...size, faces: left, hands: [[.1, .4]] }).x < .4);
+  for (const faces of [left, right]) { const s = bestSpot({ ...size, faces }), f = faces[0]; assert.ok(s.y + .15 <= f[1] + .03 || s.x + .2 <= f[0] + .03 || s.x - .2 >= f[0] + f[2] - .03); }
 });
