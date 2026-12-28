@@ -1,10 +1,11 @@
 // The phone editor. Everything happens on the phone: read the videos, cut them, show them, save the result.
-//   cuts.js     decides what to cut           listen.js   turns the talking into words (background), with hear.js + repeats.js
+//   cuts.js     decides what to cut           listen.js   turns the talking into words (background), with hear.js + ears.js
 //   place.js    decides when pop-ups come up  drafts.js   saves unfinished videos on the phone
 import * as M from 'mediabunny';
 import * as C from './cuts.js';
 import * as Drafts from './drafts.js';
 import { lines, place } from './place.js';
+import { finish } from './hear.js';
 
 const $ = id => document.getElementById(id);
 const W = 1080, H = 1920, PIC_W = 432, PIC_MAXH = 1056;      // same sizes as tools/render.py
@@ -78,6 +79,7 @@ $('file').onchange = e => adding(e.target, async file => {
   const { input, track, first } = await readVideo(file), dur = await input.computeDuration();
   if (!await input.getPrimaryAudioTrack()) throw new Error('nosound');
   const f = await new M.CanvasSink(track, { width: 96, height: 128, fit: 'cover', poolSize: 1 }).getCanvas(first + Math.min(.5, dur / 2));
+  prep(file);                                                // it's already working while you add your pop-ups
   takes.push({ id: newId(), file, dur, thumb: f && copyOf(f.canvas, 96, 128) });
 });
 $('extra').onchange = e => adding(e.target, async file => { extras.push({ id: await loadMedia(file), hint: '' }); });
@@ -104,47 +106,62 @@ function drawStart() {
 $('begin').onclick = () => open(takes.map(t => t.file), extras.map(x => ({ ...x })));
 
 /* ---------- open the videos ---------- */
+const prepped = new Map();                                  // file -> { opened, said }: a video starts getting ready as soon as it's picked
+let prepLine = Promise.resolve();                           // one at a time, to go easy on the phone
+function prep(file, hear = true) {
+  let x = prepped.get(file);
+  if (!x) {
+    prepped.set(file, x = {});
+    x.opened = prepLine = prepLine.catch(() => {}).then(async () => {
+      const { input, track, first } = await readVideo(file);
+      const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(120), getSound(input)]);
+      const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
+      const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
+      return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000) };
+    });
+    x.opened.catch(() => {});
+  }
+  if (hear && !x.said) { x.said = x.opened.then(o => listenTo(o, x)); x.said.catch(() => { x.said = null; }); }
+  return x;
+}
 async function open(files, pops = [], saved = null) {
   $('startBad').textContent = '';
   const many = files.length > 1;
   busy('Cutting your pauses', 'This takes a few seconds.');
   try {
     if (!window.VideoDecoder || !window.VideoEncoder) throw new Error('old');
-    const parts = [], sounds = [], envs = []; let off = 0, fps = 15;
+    const parts = [], sounds = [], envs = [], ears = []; let off = 0, fps = 15;
     for (const [i, file] of files.entries()) {
       if (many) $('busyP').textContent = `Opening take ${i + 1} of ${files.length}.`;
-      const { input, track, first } = await readVideo(file);
-      const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(120), getSound(input)]);
-      const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
-      const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
-      fps = Math.max(fps, stats.averagePacketRate || 30); envs.push(C.envelope(mono, 16000)); sounds.push({ ch: channels(sound), mono, dur });
+      const x = prep(file, !saved?.state.heard), o = await x.opened, { track, first, dur, mono } = o;
+      fps = Math.max(fps, o.fps); envs.push(o.env); sounds.push(o); ears.push(x);
       parts.push({ track, off, dur, first, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) }); off = Math.round((off + dur) * 100) / 100;
     }
+    while (fps > 31) fps /= 2;                               // 60 frames a second takes twice as long to make, and TikTok looks the same at 30
     const chs = Math.max(...sounds.map(s => s.ch.length)), RATE = 48000;
     const ch = Array.from({ length: chs }, (_, c) => { const all = new Float32Array(Math.round(off * RATE)); sounds.forEach((s, i) => all.set((s.ch[c] || s.ch[0]).subarray(0, Math.round(s.dur * RATE)), Math.round(parts[i].off * RATE))); return all; });
-    const mono = new Float32Array(Math.round(off * 16000)); sounds.forEach((s, i) => mono.set(s.mono, Math.round(parts[i].off * 16000)));
-    V = { parts, files, dur: off, fps: Math.min(60, fps), rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [] };
+    V = { parts, files, dur: off, fps, rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [] };
     V.env.dur = off;
     words = []; pics = []; texts = []; caps = newCaps(); ops = []; splits = [...V.joins]; history = []; at = 0; selWord = selItem = selClip = null; openPanel = null; heard = 'working'; placing = false; draft = null;
     if (saved) { ({ words, pics, texts, caps, ops, splits } = saved.state); draft = saved.id; heard = saved.state.heard ? 'yes' : 'working'; }
     recut();
     if (!saved) { pics = pops.map(x => popUp(x.id, { hint: x.hint.trim(), auto: true })); placePops(); }
     show('edit'); strip(); panel(null); undoBtn(); draftBtn(); await still();
-    if (heard === 'working') listen(mono);
+    if (heard === 'working') hearing(ears);
     makeThumbs(V);
-  } catch (e) { show('start'); oops(e); }
+  } catch (e) { files.forEach(f => prepped.delete(f)); show('start'); oops(e); }
 }
 
 const partAt = t => V.parts.findLast(p => t >= p.off) || V.parts[0];
 const inPart = (p, t) => Math.max(p.first, Math.min(t - p.off, p.dur - .001));
 /** Frames of the whole video at the given (rising) times, moving from take to take. */
-async function* framesAt(times, size) {
+async function* framesAt(times, size) {                     // size = null: the bare frames, to draw and close yourself
   const it = times[Symbol.asyncIterator]?.() ?? times[Symbol.iterator](); let n = await it.next();
   try {
     while (!n.done) {
       const p = partAt(n.value);
       const mine = async function* () { while (!n.done && partAt(n.value) === p) { yield inPart(p, n.value); n = await it.next(); } };
-      for await (const f of new M.CanvasSink(p.track, { fit: 'cover', ...size }).canvasesAtTimestamps(mine())) yield f;
+      for await (const f of size ? new M.CanvasSink(p.track, { fit: 'cover', ...size }).canvasesAtTimestamps(mine()) : new M.VideoSampleSink(p.track).samplesAtTimestamps(mine())) yield f;
     }
   } finally { await it.return?.(); }
 }
@@ -188,36 +205,43 @@ function startWorker() {
   // background worker from its own site, so a one-line local one pulls in the real file.
   const file = new URL('./listen.js' + (crashes ? '?small' : ''), import.meta.url).href;
   worker = new Worker(URL.createObjectURL(new Blob([`import ${JSON.stringify(file)};`], { type: 'text/javascript' })), { type: 'module' });
-  worker.onerror = () => { worker = null; if (heard === 'working') { crashMark(false); heard = 'failed'; status(); drawPanel(); } };
+  worker.onerror = () => { worker = null; giveUp('stopped'); };
   worker.onmessage = ({ data: d }) => {
+    const w = waits.get(d.id);
     if (d.type === 'load') { listenNote = 'Getting ready to find your mistakes. This part is slow only the first time.'; listenDone = d.got / d.of; }
     if (d.type === 'ready') { modelReady = true; listenNote = HEARING; listenDone = 0; }
-    if (d.type === 'part' && d.id === job) { listenNote = HEARING; listenDone = d.done; }
-    if (d.type === 'error' && (!d.id || d.id === job)) { console.error(d.message); crashMark(false); heard = 'failed'; status(); if (!modelReady) { worker.terminate(); worker = null; } drawPanel(); }
-    if (d.type === 'words' && d.id === job) {
-      crashMark(false);
-      whenFree(() => {
-        const src = C.toSrc(K, at); stop(); heard = 'yes'; words = d.words;
-        recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
-        lookAtPops();
-      });
-    }
+    if (d.type === 'part' && w) w.x.done = d.done;
+    if (d.type === 'words' && w) { waits.delete(d.id); if (!waits.size) crashMark(false); w.res(d.heard); }
+    if (d.type === 'error') { console.error(d.message); if (!modelReady) { worker.terminate(); worker = null; giveUp(d.message); } else if (w) { waits.delete(d.id); if (!waits.size) crashMark(false); w.rej(new Error(d.message)); } }
     if (d.type === 'looks' && d.id === job) whenFree(() => { stop(); placePops(d.looks); still(); spotPops(); });
     if (d.type === 'nolooks') { console.warn(d.message); spotPops(); }
     if (heard === 'working') status();
   };
 }
+const waits = new Map(); let asks = 0;                      // takes being listened to right now
+function giveUp(why) { crashMark(false); waits.forEach(w => w.rej(new Error(why))); waits.clear(); }
+function listenTo({ mono, env }, x) {
+  startWorker(); x.done = 0;
+  if (!worker) return Promise.reject(new Error('no listener'));
+  return new Promise((res, rej) => { waits.set(++asks, { x, res, rej }); crashMark(true); worker.postMessage({ type: 'listen', id: asks, pcm: mono, env }); });
+}
 /** Never change the video while the final one is being made. */
 function whenFree(f) { if (!making) return f(); const before = later; later = () => { before?.(); f(); }; }
 const HEARING = 'I\'m still finding your mistakes. Wait for this to finish before you check your video.';
 let listenNote = HEARING;
-function listen(pcm) {
-  startWorker();
-  if (!worker) { heard = 'failed'; status(); return; }
-  if (modelReady) { listenNote = HEARING; listenDone = 0; }
-  crashMark(true);
-  worker.postMessage({ type: 'listen', id: ++job, pcm, env: V.env, joins: V.joins });
-  status();
+let hearingNow = [];
+/** Waits for every take to be heard, then takes the mistakes out. */
+async function hearing(ears) {
+  const v = V, me = ++job; hearingNow = ears; status();
+  try {
+    const all = await Promise.all(ears.map(x => x.said));
+    if (V !== v || me !== job) return;
+    whenFree(() => {
+      const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, all.map((h, i) => ({ ...h, off: V.parts[i].off })));
+      recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
+      lookAtPops();
+    });
+  } catch (e) { console.error(e); if (V === v && me === job) { heard = 'failed'; status(); drawPanel(); } }
 }
 
 /** Puts the pop-ups nobody has moved yet where they fit what's being said. */
@@ -312,10 +336,11 @@ const recap = () => { chunks = caps.on ? C.captionChunks(live, K, caps.fixes[cap
 function status() {
   $('len').textContent = `${clock(V.dur)} is now ${clock(len)}`;
   const n = heard === 'yes' ? live.filter((w, i) => w.off && w.off !== 'you' && !(live[i - 1]?.off)).length : 0;
+  const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : listenDone;
   const busy = heard === 'working' || placing, pops = pics.filter(p => p.auto).length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'Your pauses are cut, but I couldn\'t check for mistakes. Check your internet and open the video again.'
     : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. Tap Words to check.` : 'Done! Pauses cut. I didn\'t hear any mistakes.') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '');
-  $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(listenDone * 100) + '%';
+  $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
   $('note').hidden = !!openPanel && !busy;                   // while it's still working, it stays in sight
 }
 const snap = () => { history.push(JSON.stringify({ off: words.map(w => w.off), pics, texts, caps, ops, splits })); if (history.length > 60) history.shift(); undoBtn(); autosave(); };
@@ -330,7 +355,7 @@ async function leave() {
   stop();
   if (draft) { clearTimeout(saveSoon); if (!await saveDraft()) return; }
   else { const a = await ask('Save this as a draft so you can finish it later?', [['save', 'Save draft'], ['drop', 'Don\'t save it'], ['', 'Keep editing']]); if (!a || (a === 'save' && !await saveDraft())) return; }
-  job++; later = null; crashMark(false); $('out').pause(); V = null; draft = null; takes = []; extras = []; history = []; media.forEach(m => { if (m.vid) { m.vid.pause(); URL.revokeObjectURL(m.vid.src); } }); media.clear();
+  job++; later = null; prepped.clear(); $('out').pause(); V = null; draft = null; takes = []; extras = []; history = []; media.forEach(m => { if (m.vid) { m.vid.pause(); URL.revokeObjectURL(m.vid.src); } }); media.clear();
   drawStart(); drawDrafts(); show('start');
 }
 $('again').onclick = $('another').onclick = leave;
@@ -749,6 +774,7 @@ $('make').onclick = async () => {
   stop(); selItem = selClip = null; picked(); cancel = false;
   if ((heard === 'working' || placing) && !await ask(placing ? 'I\'m still placing your pop-ups. Make your video now anyway?' : 'I\'m still finding your mistakes. Make your video now with just the pauses cut?', [['yes', 'Make it now'], ['', 'Wait for it']])) return;
   making = true;
+  if (worker && !waits.size && !placing) { worker.terminate(); worker = null; modelReady = false; }      // gives the phone its memory back
   busy('Making your video', 'Keep this page open until it\'s done.', true);
   let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
@@ -757,7 +783,7 @@ $('make').onclick = async () => {
     if (!await M.canEncodeAudio('aac', { numberOfChannels: V.ch.length, sampleRate: V.rate })) (await import('./vendor/mediabunny-aac-encoder.min.mjs')).registerAacEncoder();
     const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false });
     const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-    const pic = new M.CanvasSource(c, { codec: 'avc', bitrate: V.fps > 40 ? 16e6 : 12e6, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
+    const pic = new M.CanvasSource(c, { codec: 'avc', bitrate: 12e6, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 192e3 });
     out.addVideoTrack(pic, { frameRate: V.fps }); out.addAudioTrack(snd); await out.start();
     const n = Math.floor(len * V.fps), step = 1 / V.fps, exact = new Map();
     const clipsUp = pics.filter(p => media.get(p.id).track).map(p => ({ p, m: media.get(p.id), up: span(p) }));
@@ -771,9 +797,10 @@ $('make').onclick = async () => {
     function* times() { for (let i = 0; i < n; i++) yield C.toSrc(K, (i + .5) / V.fps); }
     const audio = (async () => { await snd.add(sound()); snd.close(); })();
     let i = 0;
-    for await (const f of framesAt(times(), { width: W, height: H, poolSize: 2 })) {
-      if (cancel) { await out.cancel(); show('edit'); making = false; if (later) { later(); later = null; } return; }
-      await popFrames(i / V.fps); paint(g, [W, H], f?.canvas, i / V.fps, false, exact);
+    for await (const f of framesAt(times(), null)) {
+      if (cancel) { f?.close(); await out.cancel(); show('edit'); making = false; if (later) { later(); later = null; } return; }
+      if (f) { g.setTransform(1, 0, 0, 1, 0, 0); f.drawWithFit(g, { fit: 'cover' }); f.close(); }
+      await popFrames(i / V.fps); paint(g, [W, H], null, i / V.fps, false, exact);
       await pic.add(i / V.fps, 1 / V.fps); i++;
       if (i % 10 === 0) $('busyBar').firstElementChild.style.width = i / n * 100 + '%';
     }

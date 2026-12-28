@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../cuts.js';
-import { shapes, restarts } from '../repeats.js';
-import { hearAll } from '../hear.js';
+import { hearTake, finish } from '../hear.js';
+import { tidyNumbers } from '../numbers.js';
 import { place } from '../place.js';
 import { bestSpot } from '../spot.js';
 
@@ -69,28 +69,31 @@ test('captions follow the cut video and use fixes', () => {
 });
 test('a restart in the middle of a sentence, with or without a stumble', () => {
   assert.equal(left('We did a lot and now looking back at that and now looking back at that I would not'), 'We did a lot and now looking back at that I would not');
+  assert.equal(left("And like now looking back at that and now looking back at that at the end of 2026, you're like"), "And like now looking back at that at the end of 2026, you're like");
+  assert.equal(left('You are going to make sales straight from your Inst You\'re going to make sales straight from your Instagram today'), 'You are going to make sales straight from your Instagram today');
   assert.equal(left('Okay the first thing that you do first thing the first thing that you do is rest'), 'Okay the first thing that you do is rest');
 });
 
-// made-up talking: every "word" is its own mix of tones, said a little differently each time
-const speak = (list, seed) => {
-  let r = seed; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, out = [];
-  for (const w of list) {
-    const n = Math.round((w === '-' ? .05 : .22 + rnd() * .04) * RATE);
-    for (let i = 0; i < n; i++) { let v = (rnd() - .5) * .002; if (w !== '-') for (let k = 0; k < 4; k++) { const f0 = 200 + ((w * 7919 + k * 104729) % 3600), f1 = 200 + ((w * 6271 + k * 50021) % 3600); v += .08 * Math.sin(2 * Math.PI * (f0 + (f1 - f0) * i / n / 2) * i / RATE); } out.push(v); }
-  }
-  return Float32Array.from(out);
-};
-test('finds words said twice by their sound, and leaves other talking alone', () => {
-  const find = list => { const p = speak(list, 7); return restarts(shapes(p, C.envelope(p, RATE))); };
-  const [x, ...more] = find([1, 2, 3, '-', '-', 4, 5, 6, 7, 8, 9, '-', 4, 5, 6, 7, 8, 9, 10, 11, 12, '-', '-', 13]);
-  assert.ok(x && !more.length); assert.ok(Math.abs(x.a - .85) < .15, 'starts at the first try: ' + x.a); assert.ok(Math.abs(x.c - x.a - 1.5) < .2);
-  assert.equal(find([1, 2, 3, 4, 5, '-', 6, 7, 8, 9, 10, 11, 12, '-', 13]).length, 0);
+test('a sentence dropped halfway, and one said again with "it" or "that"', () => {
+  assert.equal(left('And I think when people think I think when the average person thinks about it they laugh'), 'And I think when the average person thinks about it they laugh');
+  assert.equal(left("No, I'm never gonna use the internet. I'm never gonna use that damn never going to use it. And like now"), "No, I'm never gonna use the internet. And like now");
+  assert.equal(left("No, I'm just I'm never gonna use the internet. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the internet. And like now");
+  for (const s of ["Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
 });
-test('hears every bit once, and splits where a phrase starts over', async () => {
-  const list = [1, 2, 3, '-', '-', 4, 5, 6, 7, 8, 9, '-', 4, 5, 6, 7, 8, 9, 10, 11, 12, '-', '-', 13], p = speak(list, 7), asked = [];
-  const words = await hearAll(p, C.envelope(p, RATE), (s, e) => { asked.push([s, e]); const n = Math.floor((e - s) / .25); return Array.from({ length: n }, (_, i) => ({ text: ' ' + 'abcdefgh'[asked.length].repeat(4) + 'qwertyuiopasdfghjklz'[i].repeat(4), timestamp: [i * .25, i * .25 + .24] })); });
-  assert.ok(asked.length >= 2); assert.ok(words.filter(w => w.off === 'repeat').length >= 4); assert.ok(!words[0].off && !words.at(-1).off);
+const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }]);
+test('hears each bit once and cuts a repeat at the pause', async () => {
+  const asked = [], words = await hearAll(pcm, env, x => { asked.push(x.length / RATE); return 'now looking back'.split(' ').map((w, i) => ({ w, s: .2 + i * .9, e: 1.1 + i * .9 })); });
+  assert.equal(asked.length, 1);
+  const two = await hearAll(pcm, env, () => 'now looking back now looking back again'.split(' ').map((w, i) => ({ w, s: i < 3 ? .2 + i * .3 : 2 + (i - 3) * .25, e: i < 3 ? .45 + i * .3 : 2.2 + (i - 3) * .25 })));
+  assert.equal(two.filter(w => w.off).length, 3);
+  const K = C.keeps(C.allCuts(env, two, env.dur), env.dur);
+  assert.ok(K.length === 1 && K[0].s > 2.6 && K[0].s <= 2.8, JSON.stringify(K)); assert.equal(words.length, 3);
+});
+test('numbers read like captions', () => {
+  const t = s => tidyNumbers(say(s)).map(w => w.w).join(' ');
+  assert.equal(t('one hundred percent of people in the early two thousands, not twenty twenty six.'), '100% of people in the early 2000s, not 2026.');
+  assert.equal(t('I made five thousand dollars in thirty one days with one thing'), 'I made $5,000 in 31 days with one thing');
+  assert.equal(t('one, two, three'), 'one, two, three');
 });
 test('a quiet take next to a loud one still gets its pauses cut', () => {
   const soft = C.envelope(pcm.map(x => x * .1), RATE), both = C.joinEnvelopes([env, soft]);

@@ -1,34 +1,43 @@
 // Turns the talking into words, on the phone itself. Runs in the background so the page stays smooth.
-// The first time, it downloads a small free listening model (OpenAI Whisper); the phone keeps it after that.
-import { pipeline, env, RawImage } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0';
-import { hearAll } from './hear.js';
+// The first time, it downloads a free listening model (see ears.js); the phone keeps it after that.
+import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs';
+import { ears, smallEars } from './ears.js';
+import { hearTake } from './hear.js';
 
-// "?small" is the lighter model, for phones that ran out of room with the normal one (see app.js)
-const MODEL = `onnx-community/whisper-${import.meta.url.endsWith('?small') ? 'tiny' : 'base'}.en_timestamped`;
-const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded';
-env.allowLocalModels = false;
-env.backends.onnx.wasm.wasmPaths = { mjs: ORT + '.mjs', wasm: ORT + '.wasm' };   // the plain engine: half the download of the default
-const files = {};
-const ready = pipeline('automatic-speech-recognition', MODEL, {
-  device: 'wasm', dtype: 'q8',
-  progress_callback: p => {
-    if (p.status !== 'progress' || !p.total) return;
-    files[p.file] = [p.loaded, p.total];
-    const v = Object.values(files);
-    postMessage({ type: 'load', got: v.reduce((a, x) => a + x[0], 0), of: v.reduce((a, x) => a + x[1], 0) });
-  },
-});
+const CDN = 'https://cdn.jsdelivr.net/npm/', ORT = CDN + 'onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded', paths = { mjs: ORT + '.mjs', wasm: ORT + '.wasm' };
+const HUB = 'https://huggingface.co/OpenVoiceOS-Model-Exports/', SHELF = 'tte-ears-1';
+// "?small" is the lighter model, for phones that ran out of room with the good one (see app.js)
+const small = import.meta.url.endsWith('?small');
+const [MODEL, FILES] = small ? [HUB + 'nvidia-en-conformer-ctc-small-onnx/resolve/9d3a666aaf6085dc7b856c49401d513b0d1c8af7/', { 'model.int8.onnx': 21457235, 'vocab.txt': 11611 }]
+  : [HUB + 'nvidia-parakeet-tdt_ctc-110m-onnx/resolve/40cd0e28e787fc8a2635abf5258e0f886b5304a9/', { 'encoder-model.int8.onnx': 131112569, 'decoder_joint-model.int8.onnx': 5367901, 'vocab.txt': 9953 }];
+ort.env.wasm.wasmPaths = paths; ort.env.wasm.numThreads = 1;
+
+const got = {};
+async function file(name) {
+  const shelf = await caches.open(SHELF).catch(() => null), have = await shelf?.match(MODEL + name).catch(() => null);
+  if (have) { const b = new Uint8Array(await have.arrayBuffer()); if (b.length === FILES[name]) return b; }
+  const r = await fetch(MODEL + name); if (!r.ok) throw new Error('download ' + r.status);
+  const all = new Uint8Array(FILES[name]), from = r.body.getReader(); let n = 0;
+  for (let x; !(x = await from.read()).done;) { all.set(x.value, n); got[name] = n += x.value.length; postMessage({ type: 'load', got: Object.values(got).reduce((a, b) => a + b, 0), of: Object.values(FILES).reduce((a, b) => a + b, 0) }); }
+  if (n !== all.length) throw new Error('download cut off');
+  await shelf?.put(MODEL + name, new Response(all)).catch(() => {});
+  return all;
+}
+const ready = (async () => {
+  const got = await Promise.all(Object.keys(FILES).map(file)), vocab = new TextDecoder().decode(got.pop()), models = [];
+  while (got.length) models.push(await ort.InferenceSession.create(got.shift(), { executionProviders: ['wasm'] }));
+  return (small ? smallEars : ears)(ort, ...models, vocab);
+})();
 ready.then(() => postMessage({ type: 'ready' }), e => postMessage({ type: 'error', message: String(e?.message || e) }));
 
 let eyes = null;                                            // a second small free model that matches pictures to words
 const jobs = {
-  async listen({ id, pcm, env: loud, joins }) {
-    const hear = await ready;
-    // more than about 9 pieces of words a second means it's stuck in a loop, so it stops there (see wordsIn in hear.js)
-    const ask = async (s, e) => (await hear(pcm.slice(Math.floor(s * 16000), Math.floor(e * 16000)), { return_timestamps: 'word', max_new_tokens: Math.min(440, Math.ceil(20 + (e - s) * 9)) })).chunks || [];
-    return { type: 'words', id, words: await hearAll(pcm, loud, ask, { joins, step: done => postMessage({ type: 'part', id, done }) }) };
+  async listen({ id, pcm, env }) {
+    return { type: 'words', id, heard: await hearTake(pcm, env, await ready, done => postMessage({ type: 'part', id, done })) };
   },
   async look({ id, pictures, lines }) {
+    const { pipeline, env, RawImage } = await import(CDN + '@huggingface/transformers@4.4.0');
+    env.allowLocalModels = false; env.backends.onnx.wasm.wasmPaths = paths;     // the plain engine: half the download of the default
     eyes ||= pipeline('zero-shot-image-classification', 'onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX', { device: 'wasm', dtype: 'q8' });
     const see = await eyes, looks = {};
     for (const p of pictures) {

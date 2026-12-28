@@ -78,13 +78,7 @@ function lcs(a, b) {
   return p[b.length];
 }
 
-/** Does the first try come back right away in the next words, from its first word to its last? */
-export function saidAgain(a, b) {
-  const A = a.map(norm).filter(Boolean), B = b.map(norm).filter(Boolean).slice(0, Math.ceil(A.length * 1.25) + 1), back = x => B.some(y => same(x, y));
-  const hit = lcs(A, B) / A.length;
-  return A.length > 1 && (hit >= .75 || hit >= .5 && back(A[0]) && back(A[A.length - 1]));
-}
-
+const SMALL = /^(and|so|but|or|if|for|from|like|just|because|cause|then|that|the|a|an|to|in|on|of|is|are|was|you|i|we|they|it|you're|i'm|we're|they're|it's|well|okay|yeah|no)$/;
 const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
 const OOPS = /^(oops|sorry|wait|wait no|no wait|ugh|shoot|dang it|okay sorry|sorry okay|hold on)$/;
 
@@ -96,8 +90,9 @@ export function findMistakes(words) {
   const W = words.map(w => ({ ...w, off: w.off || (FILLER.test(w.w) ? 'filler' : false) }));
   for (let changed = true; changed;) {
     changed = false;
-    const k = W.map((_, i) => i).filter(i => !W[i].off), t = k.map(i => norm(W[i].w)), n = k.length;
-    const drop = (a, b, why = 'repeat') => { for (let x = a; x < b; x++) W[k[x]].off = why; changed = true; };
+    // "going to" and "gonna" count as the same word, so the "to" goes along with it
+    const k = W.map((_, i) => i).filter(i => !W[i].off).filter((x, i, all) => !(i && norm(W[x].w) === 'to' && /^(going|want)$/.test(norm(W[all[i - 1]].w)))), t = k.map(i => norm(W[i].w)), n = k.length;
+    const drop = (a, b, why = 'repeat') => { for (let x = k[a]; x < (k[b] ?? W.length); x++) W[x].off ||= why; changed = true; };
     const gap = i => i > 0 && i < n ? W[k[i]].s - W[k[i - 1]].e : 9;
     const ends = i => i <= 0 || i >= n || /[.?!]$/.test(W[k[i - 1]].w);                 // a sentence ends just before i
     const starts = [...k.keys()].filter(i => !i || /[.?!,]$/.test(W[k[i - 1]].w) || gap(i) > .25);
@@ -126,6 +121,38 @@ export function findMistakes(words) {
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       if (m >= 3 && i + m < j && j - i - m <= m && t.slice(i + m, j).every(x => t.slice(i, i + m).some(y => same(x, y)))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I'm just, I'm never": starting over after two words
+    for (let i = 0; i < n - 3 && !changed; i++) if (/^(i|i'm|you|you're|we|we're|they|they're|it's)$/.test(t[i]) && /^(just|like|really|was|have)$/.test(t[i + 1]) && t[i + 2] === t[i]) drop(i, i + 2);
+    if (changed) continue;
+
+    // "now looking back at that, and, now looking back at that": only a small word or a cut-off one between two tries
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      const rest = t.slice(i + m, j);
+      if (m >= 3 && rest.length && rest.length <= 2 && rest.every((x, q) => SMALL.test(x) || !q && t[j + m]?.startsWith(x))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I think when people think, I think when the average person thinks": dropped halfway, then said properly
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 4, i + 14) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      const rest = j - i - m, last = t[j - 1];
+      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !/[.?!]$/.test(W[k[j - 1]].w) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I'm never gonna use the internet. I'm never gonna use that. Never gonna use it.": the full one stays
+    for (let j = 4; j < n && !changed; j++) for (let i = Math.max(0, j - 12); i <= j - 4 && !changed; i++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      let e = j + m; const rest = j - i - m;
+      if (m < 3 || rest < 1 || rest > 4 || !/^(it|that|this|them)$/.test(t[e]) || t.slice(i + m, j).includes(t[e])) continue;
+      e++; const swear = /^(damn|dang|thing|crap)$/.test(t[e]); if (swear) e++;
+      if (!swear && !ends(e) && !/,$/.test(W[k[e - 1]].w)) continue;
+      let from = j; while (from > j - 2 && !ends(from)) from--;        // "...the internet. And just, I'm never..."
+      drop(ends(from) ? from : j, e);
     }
     if (changed) continue;
 
