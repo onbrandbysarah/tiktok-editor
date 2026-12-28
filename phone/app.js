@@ -11,7 +11,7 @@ const $ = id => document.getElementById(id);
 const W = 1080, H = 1920, PIC_W = 432, PIC_MAXH = 1056;      // same sizes as tools/render.py
 const view = $('view'), vctx = view.getContext('2d');
 
-const newCaps = () => ({ on: false, mode: 'few', fixes: { few: {}, one: {} } });
+const newCaps = () => ({ on: false, mode: 'few', y: .66, fixes: { few: {}, one: {} } });
 let V = null;            // the open video: { parts: [{ track, off, dur, first }], fps, dur, rate, ch, env }
 let words = [], pics = [], texts = [], caps = newCaps();
 let ops = [], splits = [];   // what was dragged or split on the strip (seconds of the original)
@@ -421,9 +421,9 @@ function paint(g, size, frame, t, editing, pops) {
     if (editing && selItem === p) outline(g, [x, y, w, h]);
   }
   for (const x of texts) if (x.text.trim() && isUp(x, t)) { const b = drawText(g, x); if (editing && selItem === x && b) outline(g, b); }
-  const c = chunks.find(c => t >= c.s && t < c.e);
-  if (c?.text) drawText(g, { text: c.text, style: 'outline', size: 'l', y: .66 });
+  const c = capAt(t), b = c && drawText(g, c); if (b && drag?.item === caps && drag.moved) outline(g, b);
 }
+const capAt = t => { const c = chunks.find(c => t >= c.s && t < c.e); return c?.text ? { text: c.text, style: 'outline', size: 'l', y: caps.y ?? .66 } : null; };      // drafts from before captions could move have no y
 function outline(g, [x, y, w, h]) { g.strokeStyle = '#e5624c'; g.lineWidth = 6; g.setLineDash([18, 12]); g.strokeRect(x - 5, y - 5, w + 10, h + 10); g.setLineDash([]); }
 
 let lastFrame = null, wantStill = null;
@@ -611,14 +611,17 @@ addEventListener('resize', () => { if (V && !$('edit').hidden) strip(); });
 let drag = null;
 const spot = e => { const r = view.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); return [(e.clientX - r.left - (r.width - W * k) / 2) / k, (e.clientY - r.top - (r.height - H * k) / 2) / k]; };
 view.onpointerdown = e => {
-  const [x, y] = spot(e), inb = b => b && x >= b[0] - 20 && x <= b[0] + b[2] + 20 && y >= b[1] - 20 && y <= b[1] + b[3] + 20;
+  const [x, y] = spot(e), inb = (b, m = 20) => b && x >= b[0] - m && x <= b[0] + b[2] + m && y >= b[1] - m && y <= b[1] + b[3] + m;
   drag = { x, y, moved: false, item: null };
   if (!player) {
     vctx.setTransform(.5, 0, 0, .5, 0, 0);
     const t = [...texts].reverse().find(t => isUp(t, at) && t.text.trim() && inb(textBox(t)));
     const p = t ? null : [...pics].reverse().find(p => isUp(p, at) && inb(picBox(p)));
-    drag.item = t || p || null; if (drag.item) { drag.ox = (drag.item.x ?? .5) - x / W; drag.oy = drag.item.y - y / H; }
+    drag.item = t || p || null;
   }
+  vctx.setTransform(.5, 0, 0, .5, 0, 0);
+  const c = capAt(at); if (c && inb(textBox(c), drag.item ? 20 : 100)) { caps.y = c.y; drag.item = caps; }      // captions can be moved while it plays, too
+  if (drag.item) { drag.ox = (drag.item.x ?? .5) - x / W; drag.oy = drag.item.y - y / H; }
   try { view.setPointerCapture(e.pointerId); } catch {}
 };
 function textBox(t) { const g = hold2.getContext('2d'); return drawText(g, t); }
@@ -626,12 +629,13 @@ const hold2 = document.createElement('canvas');
 view.onpointermove = e => {
   if (!drag) return; const [x, y] = spot(e);
   if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 24) return;
-  if (!drag.moved) { drag.moved = true; if (drag.item) { snap(); delete drag.item.auto; selItem = drag.item; selClip = null; picked(); } }
-  if (drag.item) { if ('x' in drag.item) drag.item.x = clamp(x / W + drag.ox); drag.item.y = clamp(y / H + drag.oy); redraw(); }
+  if (!drag.moved) { drag.moved = true; if (drag.item === caps) snap(); else if (drag.item) { snap(); delete drag.item.auto; selItem = drag.item; selClip = null; picked(); } }
+  if (drag.item) { if ('x' in drag.item) drag.item.x = clamp(x / W + drag.ox); drag.item.y = drag.item === caps ? Math.min(.9, Math.max(.08, y / H + drag.oy)) : clamp(y / H + drag.oy); if (!player) redraw(); }
 };
 const clamp = v => Math.min(.98, Math.max(.02, v));
 view.onpointerup = () => {
-  const d = drag; drag = null; if (!d || (d.moved && d.item)) return;
+  const d = drag; drag = null; if (d?.item === caps) { if (d.moved) { if (!player) redraw(); return; } d.item = null; }      // a tap on a caption still plays
+  if (!d || (d.moved && d.item)) return;
   if (d.item && selItem !== d.item) { selItem = d.item; selClip = null; panel(isPic(d.item) ? 'pics' : 'texts'); picked(); redraw(); }
   else if (!d.moved) player ? stop() : play();
 };
@@ -755,10 +759,10 @@ function drawTexts() {
   if ($('textIn').value !== x.text) $('textIn').value = x.text;
   $('textStyle').replaceWith(Object.assign(seg([['white', 'White'], ['black', 'Black'], ['outline', 'Outline']], x.style, v => { snap(); x.style = v; drawTexts(); redraw(); }), { id: 'textStyle' }));
 }
-$('capOn').onchange = e => { snap(); caps.on = e.target.checked; recap(); drawCaps(); redraw(); };
+$('capOn').onchange = e => { snap(); caps.on = e.target.checked; recap(); drawCaps(); if (caps.on && !player && !capAt(at)) { const c = chunks.find(c => c.s >= at) || chunks[0]; if (c) { at = c.s + .01; still(); } } redraw(); };
 function drawCaps() {
   $('capOn').checked = caps.on; $('capOn').disabled = heard !== 'yes';
-  $('capHint').textContent = heard !== 'yes' ? waiting() : caps.on ? 'Fix any word that\'s wrong. Then skip TikTok\'s Captions button when you post.' : 'Leave this off if you\'d rather add captions in TikTok.';
+  $('capHint').textContent = heard !== 'yes' ? waiting() : caps.on ? 'Drag the captions on your video to move them up or down. Fix any word that\'s wrong below. Then skip TikTok\'s Captions button when you post.' : 'Leave this off if you\'d rather add captions in TikTok.';
   $('capMode').replaceWith(Object.assign(seg([['few', 'A few words'], ['one', 'One word at a time']], caps.mode, v => { snap(); caps.mode = v; recap(); drawCaps(); redraw(); }), { id: 'capMode', hidden: !caps.on }));
   $('caps').className = caps.mode;
   $('caps').replaceChildren(...chunks.map(c => {
@@ -777,49 +781,67 @@ $('make').onclick = async () => {
   making = true;
   if (worker && !waits.size && !placing) { worker.terminate(); worker = null; modelReady = false; }      // gives the phone its memory back
   busy('Making your video', 'Keep this page open until it\'s done.', true);
-  let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  let lock = null, bad = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     await document.fonts.load('48px "TT Text"');
     AC ||= new (window.AudioContext || window.webkitAudioContext)();
     if (!await M.canEncodeAudio('aac', { numberOfChannels: V.ch.length, sampleRate: V.rate })) (await import('./vendor/mediabunny-aac-encoder.min.mjs')).registerAacEncoder();
-    const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high';
-    // As sharp as what they filmed: plenty of detail, a little less for a very long video so the phone can hold it
-    let bitrate = Math.max(8e6, Math.min(Math.max(V.fps > 31 ? 24e6 : 16e6, Math.min(32e6, V.best * 1.2)), 2.8e9 / len));
-    while (bitrate > 8e6 && !await M.canEncodeVideo('avc', { width: W, height: H, bitrate })) bitrate *= .75;
-    const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-    const pic = new M.CanvasSource(c, { codec: 'avc', bitrate, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 256e3 });
-    out.addVideoTrack(pic, { frameRate: V.fps }); out.addAudioTrack(snd); await out.start();
-    const n = Math.floor(len * V.fps), step = 1 / V.fps, exact = new Map();
-    const clipsUp = pics.filter(p => media.get(p.id).track).map(p => ({ p, m: media.get(p.id), up: span(p) }));
-    async function popFrames(t) {                            // the pop-up videos, frame by frame
-      for (const c of clipsUp) {
-        if (t < c.up[0] - .001 || t >= c.up[1]) continue;
-        c.it ||= new M.CanvasSink(c.m.track, { width: PIC_W, poolSize: 2 }).canvasesAtTimestamps((function* () { for (let x = t; x < c.up[1] + step; x += step) yield c.m.first + Math.min(Math.max(0, x - c.up[0]), c.m.dur - .02); })());
-        const f = (await c.it.next()).value; if (f) exact.set(c.p, f.canvas);
-      }
+    outFile = null;
+    for (const [fps, bitrate] of C.exportTries(V.fps, V.best, len)) {      // best first; a phone that can't keep up gets the next one
+      try { $('busyBar').firstElementChild.style.width = '0'; outFile = await render(fps, bitrate); break; }
+      catch (e) { console.error(e); bad = e; if (cancel) break; }
     }
-    function* times() { for (let i = 0; i < n; i++) yield C.toSrc(K, (i + .5) / V.fps); }
-    const audio = (async () => { await snd.add(sound()); snd.close(); })();
-    let i = 0;
-    for await (const f of framesAt(times(), null)) {
-      if (cancel) { f?.close(); await out.cancel(); show('edit'); making = false; if (later) { later(); later = null; } return; }
-      if (f) { g.setTransform(1, 0, 0, 1, 0, 0); f.drawWithFit(g, { fit: 'cover' }); f.close(); }
-      await popFrames(i / V.fps); paint(g, [W, H], null, i / V.fps, false, exact);
-      await pic.add(i / V.fps, 1 / V.fps); i++;
-      if (i % 10 === 0) $('busyBar').firstElementChild.style.width = i / n * 100 + '%';
-    }
-    for (const c of clipsUp) await c.it?.return?.();
-    pic.close(); await audio; await out.finalize();
-    outFile = new File([out.target.buffer], 'my-tiktok.mp4', { type: 'video/mp4' });
+    if (cancel) { show('edit'); making = false; if (later) { later(); later = null; } return; }
+    if (!outFile) throw bad;
     if ($('out').src) URL.revokeObjectURL($('out').src);
     $('out').src = URL.createObjectURL(outFile);
     $('doneP').textContent = (canShare() ? 'Tap Save Video in the box that pops up. ' : '') + (caps.on ? 'Your captions are already on, so skip TikTok\'s Captions button.' : 'When you post it, tap Captions in TikTok.');
     show('done');
   } catch (e) {
     console.error(e); show('edit');
-    if (await ask('Your video didn\'t finish. Close your other apps, then try again. Your changes are still here.', [['yes', 'Try again'], ['', 'Go back']])) $('make').click();
+    if (await ask('Your video didn\'t finish. Close your other apps, then try again. Your changes are still here. (' + String(e?.message || e?.name || e).slice(0, 90) + ')', [['yes', 'Try again'], ['', 'Go back']])) $('make').click();
   } finally { making = false; lock?.release?.(); }
 };
+/** Makes the whole video once, as a file. Stops with an error if nothing moves for 20 seconds while the page is open. */
+async function render(fps, bitrate) {
+  const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high';
+  const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
+  const pic = new M.CanvasSource(c, { codec: 'avc', bitrate, keyFrameInterval: 2 }), snd = new M.AudioBufferSource({ codec: 'aac', bitrate: 256e3 });
+  const n = Math.floor(len * fps), step = 1 / fps, exact = new Map(), clipsUp = pics.filter(p => media.get(p.id).track).map(p => ({ p, m: media.get(p.id), up: span(p) }));
+  let i = 0, still = 0, seen = -1, dead = false, watch;
+  async function popFrames(t) {                              // the pop-up videos, frame by frame
+    for (const c of clipsUp) {
+      if (t < c.up[0] - .001 || t >= c.up[1]) continue;
+      c.it ||= new M.CanvasSink(c.m.track, { width: PIC_W, poolSize: 2 }).canvasesAtTimestamps((function* () { for (let x = t; x < c.up[1] + step; x += step) yield c.m.first + Math.min(Math.max(0, x - c.up[0]), c.m.dur - .02); })());
+      const f = (await c.it.next()).value; if (f) exact.set(c.p, f.canvas);
+    }
+  }
+  function* times() { for (let i = 0; i < n; i++) yield C.toSrc(K, (i + .5) / fps); }
+  const work = async () => {
+    out.addVideoTrack(pic, { frameRate: fps }); out.addAudioTrack(snd); await out.start();
+    const audio = (async () => { await snd.add(sound()); snd.close(); })(); audio.catch(() => {});
+    for await (const f of framesAt(times(), null)) {
+      if (cancel || dead) { f?.close(); throw new Error('stopped'); }
+      if (f) { g.setTransform(1, 0, 0, 1, 0, 0); f.drawWithFit(g, { fit: 'cover' }); f.close(); }
+      await popFrames(i / fps); paint(g, [W, H], null, i / fps, false, exact);
+      await pic.add(i / fps, 1 / fps); i++;
+      if (i % 10 === 0) $('busyBar').firstElementChild.style.width = i / n * 100 + '%';
+    }
+    pic.close(); await audio; await out.finalize();
+    return new File([out.target.buffer], 'my-tiktok.mp4', { type: 'video/mp4' });
+  };
+  const stuck = new Promise((_, no) => { watch = setInterval(() => {
+    if (cancel) no(new Error('stopped'));
+    if (i !== seen || document.hidden) { seen = i; still = 0; } else if (++still >= 40) no(new Error('stuck at ' + Math.round(i / n * 100) + '%'));
+  }, 500); });
+  const job = work(); job.catch(() => {});
+  try { return await Promise.race([job, stuck]); }
+  finally {
+    dead = true; clearInterval(watch); for (const c of clipsUp) c.it?.return?.().catch(() => {});
+    if (out.state !== 'finalized') await Promise.race([out.cancel().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+    c.width = c.height = 0;                                  // gives the memory back right away
+  }
+}
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const canShare = () => { try { return apple && navigator.canShare?.({ files: [outFile] }); } catch { return false; } };
 $('save').onclick = async () => {

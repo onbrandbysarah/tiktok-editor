@@ -329,3 +329,13 @@ export function captionChunks(words, K, fixes = {}, one = false) {
     text: (g[0] in fixes ? fixes[g[0]] : g.map(j => words[j].w).join(' ')).replace(/[.,;:]+$/, '').trim(),
   }));
 }
+
+/**
+ * How to make the final video: [frames a second, bits a second], best first.
+ * As sharp and smooth as what they filmed; the later ones are for a phone that can't keep up. best = bits a second of what they filmed.
+ */
+export function exportTries(fps, best, len) {
+  const fit = b => Math.round(Math.max(8e6, Math.min(b, 2.8e9 / len))), slow = fps > 31 ? fps / 2 : fps;      // a very long video gets a little less, so the phone can hold it
+  const top = fit(Math.min(32e6, Math.max(fps > 31 ? 24e6 : 16e6, (best || 0) * 1.2)));
+  return [[fps, top], [fps, fit(16e6)], [slow, fit(16e6)], [slow, fit(10e6)]].filter(([f, b], i, all) => !all.slice(0, i).some(x => x[0] === f && x[1] <= b));
+}

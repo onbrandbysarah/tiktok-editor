@@ -140,3 +140,10 @@ test('a pop-up goes on the emptier side, or by a hand held up, never over the fa
   assert.ok(bestSpot({ ...size, faces: left, hands: [[.1, .4]] }).x < .4);
   for (const faces of [left, right]) { const s = bestSpot({ ...size, faces }), f = faces[0]; assert.ok(s.y + .15 <= f[1] + .03 || s.x + .2 <= f[0] + .03 || s.x - .2 >= f[0] + f[2] - .03); }
 });
+test('the final video is made at full quality first, in whole numbers, with gentler ones to fall back on', () => {
+  for (const [fps, best, len] of [[60, 24117797, 11], [59.7, 0, 10.55], [30, 18.3e6, 200.37], [29.97, 53e6, 700], [24, NaN, 5]]) {
+    const T = C.exportTries(fps, best, len); assert.ok(T.length && T[0][0] === fps);
+    T.forEach(([f, b], i) => { assert.ok(Number.isInteger(b) && b >= 8e6 && b <= 32e6 && f <= fps); if (i) assert.ok(b < T[i - 1][1] || f < T[i - 1][0]); });
+  }
+  assert.deepEqual(C.exportTries(60, 24117797, 11)[0], [60, 28941356]);
+});
