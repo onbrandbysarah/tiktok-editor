@@ -28,8 +28,9 @@ export function bestSpot({ w, h, faces = [], point = null }) {
   let best = null;
   for (let x = w / 2 + .03; x <= 1 - w / 2 - .02; x += .02) for (let y = h / 2 + .07; y <= Math.max(h / 2 + .071, .8 - h / 2); y += .02) {
     const a = x - w / 2, b = y - h / 2;
+    // how much of the face it hides; an ear or some hair is fine
     const over = Math.max(0, ...faces.map(f => Math.max(0, Math.min(a + w, f[0] + f[2]) - Math.max(a, f[0])) * Math.max(0, Math.min(b + h, f[1] + f[3]) - Math.max(b, f[1])) / (f[2] * f[3])));
-    const cost = over * (point ? 4 : 12) + Math.hypot(x - aim.x, y - aim.y) + (Math.abs(x - .5) < .15 ? .15 : 0);
+    const cost = Math.max(0, over - .07) * 12 + Math.hypot(x - aim.x, y - aim.y) + (Math.abs(x - .5) < .15 ? .15 : 0);
     if (!best || cost < best.cost) best = { cost, x, y };
   }
   return { x: best.x, y: best.y };
