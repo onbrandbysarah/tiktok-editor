@@ -6,6 +6,7 @@ import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
 import { bestSpot } from '../spot.js';
+import { sayAgain, verdict } from '../again.js';
 
 const say = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 }));
 const left = s => C.findMistakes(say(s)).filter(w => !w.off).map(w => w.w).join(' ');
@@ -78,7 +79,7 @@ test('a sentence dropped halfway, and one said again with "it" or "that"', () =>
   assert.equal(left('And I think when people think I think when the average person thinks about it they laugh'), 'And I think when the average person thinks about it they laugh');
   assert.equal(left("No, I'm never gonna use the internet. I'm never gonna use that damn never going to use it. And like now"), "No, I'm never gonna use the internet. And like now");
   assert.equal(left("No, I'm just I'm never gonna use the internet. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the internet. And like now");
-  for (const s of ["Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
+  for (const s of ['You need a content plan. A content plan tells you what to post', 'He said it would never work. She said it would never work. My mom said so', 'The more you post, the better you get. The better you get, the more you sell', "Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
 });
 const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }], p);
 test('hears each bit once and cuts a repeat at the pause', async () => {
@@ -146,4 +147,17 @@ test('the final video is made at full quality first, in whole numbers, with gent
     T.forEach(([f, b], i) => { assert.ok(Number.isInteger(b) && b >= 8e6 && b <= 32e6 && f <= fps); if (i) assert.ok(b < T[i - 1][1] || f < T[i - 1][0]); });
   }
   assert.deepEqual(C.exportTries(60, 24117797, 11)[0], [60, 28941356]);
+});
+
+// stands in for the model: lines about the same thing point the same way
+const about = keys => async texts => texts.map(t => { const v = keys.map(k => k.test(t) ? 1 : 0).concat(.3); const n = Math.hypot(...v); return v.map(x => x / n); });
+test('a line said again in other words: the first try goes, or it asks', async () => {
+  const run = async (s, keys) => (await sayAgain(talk(s), about(keys))), kept = W => W.filter(w => !w.off).map(w => w.w).join(' ');
+  const hook = [/hook|grab/i, /story/i, /scroll/i];
+  assert.equal(kept(await run('Here is a story for you. | You want to make sure your hook is | Your hook needs to grab people right away. | Or they scroll past you today.', hook)), 'Here is a story for you. Your hook needs to grab people right away. Or they scroll past you today.');
+  assert.equal(kept(await run('My daughter loves this hook. | My son loves this hook.', hook)), 'My daughter loves this hook. My son loves this hook.');
+  assert.equal(kept(await run('You need a big hook. | You do not need a big hook.', hook)), 'You need a big hook. You do not need a big hook.');
+  assert.equal(kept(await run('Do you want a better hook today? | Yes you want a better hook today.', hook)), 'Do you want a better hook today? Yes you want a better hook today.');
+  const L = [{ t: ['my', 'boss', 'was', 'surprised', 'when', 'i', 'told', 'him', 'that'], full: true, text: 'x.' }, { t: ['i', 'told', 'my', 'boss', 'and', 'he', 'was', 'shocked', 'too'], full: true, text: 'y.' }];
+  assert.deepEqual([.9, .7, .5].map(x => verdict(L, x)), ['yes', 'maybe', null]);
 });

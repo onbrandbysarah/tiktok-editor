@@ -90,10 +90,11 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
   return { words: words.sort((a, b) => a.s - b.s), odd };
 }
 
-/** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts; pcm = all the sound. */
-export function finish(env, heard, pcm) {
-  const later = off => w => ({ ...w, s: w.s + off, e: w.e + off });
-  const words = heard.flatMap(h => h.words.map(later(h.off))), bumps = C.bumps(env);
+/** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
+export function mark(env, heard) {
+  const words = heard.flatMap(h => h.words.map(w => ({ ...w, s: w.s + h.off, e: w.e + h.off }))), bumps = C.bumps(env);
   for (const w of words) if (bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1)) w.off = 'noise';                              // it can hear a "that" in a bumped phone
-  return seams(env, heard.flatMap(h => h.odd.map(([s, e]) => [s + h.off, e + h.off])), C.findMistakes(tidyNumbers(words)), pcm);
+  return C.findMistakes(tidyNumbers(words));
 }
+/** Then exactly where to cut. pcm = all the sound. */
+export const finish = (env, heard, pcm, words = mark(env, heard)) => seams(env, heard.flatMap(h => h.odd.map(([s, e]) => [s + h.off, e + h.off])), words, pcm);

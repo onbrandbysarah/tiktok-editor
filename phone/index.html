@@ -27,17 +27,14 @@
 <section id="start" class="setup" hidden>
   <img src="logo.png" alt="Online Business 'Tok" class="logo">
   <h1>Let's edit your TikTok</h1>
-  <div class="card" id="drafts" hidden>
-    <h2>Your drafts</h2>
-    <ul id="draftList"></ul>
-  </div>
-  <div class="card">
+  <button class="folder" id="drafts" hidden><span class="pile" id="draftPile" aria-hidden="true"></span><b>Drafts<small id="draftN"></small></b><i aria-hidden="true">&rsaquo;</i></button>
+  <div class="card" id="cardV">
     <h2>Your video</h2>
     <ul id="takes"></ul>
     <label class="add"><input type="file" id="file" accept="video/*" multiple><span id="fileT">Add your video</span></label>
     <p class="hint" id="takesHint"></p>
   </div>
-  <div class="card">
+  <div class="card" id="cardP">
     <h2>Pictures and video pop-ups <small>optional</small></h2>
     <ul id="extras"></ul>
     <label class="add"><input type="file" id="extra" accept="image/*,video/*" multiple><span id="extraT">Add pictures or videos</span></label>
@@ -45,8 +42,13 @@
   </div>
   <p class="bad" id="startBad" role="alert"></p>
   <button id="begin" class="go" disabled>Start editing my video</button>
-  <p class="fine">Your videos stay on your phone. Nothing gets uploaded.</p>
+  <p class="fine" id="stays">Your videos stay on your phone. Nothing gets uploaded.</p>
   <p class="fine" id="homeTip" hidden>Want this as an app? In Safari, tap Share, then Add to Home Screen.</p>
+</section>
+
+<section id="folder" class="setup" hidden>
+  <header><button id="folderBack" class="ghost">Back</button><h1>Drafts</h1><span></span></header>
+  <ul id="draftList"></ul>
 </section>
 
 <section id="busy" class="screen" hidden>
@@ -80,6 +82,7 @@
 
     <div data-panel="words">
       <p class="hint" id="wordsHint"></p>
+      <div id="twice"></div>
       <div id="words"></div>
     </div>
 
@@ -90,16 +93,18 @@
 
     <div data-panel="texts">
       <button class="add" id="addText">Add text here</button>
-      <p class="hint" id="textHint"></p>
       <div id="textForm" hidden>
-        <textarea id="textIn" rows="2" placeholder="Type your text" aria-label="Your text"></textarea>
+        <textarea id="textIn" rows="1" placeholder="Type your text" aria-label="Your text"></textarea>
+        <label class="size"><span aria-hidden="true">A</span><input type="range" id="textSize" min="28" max="130" step="1" aria-label="Size"><b aria-hidden="true">A</b></label>
         <div class="seg" id="textStyle"></div>
       </div>
+      <p class="hint" id="textHint"></p>
     </div>
 
     <div data-panel="caps">
       <label class="switch"><input type="checkbox" id="capOn"><span>Put captions on my video</span></label>
       <div class="seg" id="capMode"></div>
+      <label class="size" id="capSizeRow"><span aria-hidden="true">A</span><input type="range" id="capSize" min="28" max="130" step="1" aria-label="Size"><b aria-hidden="true">A</b></label>
       <p class="hint" id="capHint"></p>
       <div id="caps"></div>
     </div>

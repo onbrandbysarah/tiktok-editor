@@ -3,6 +3,7 @@
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs';
 import { ears, smallEars } from './ears.js';
 import { hearTake } from './hear.js';
+import { meanings } from './again.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/', ORT = CDN + 'onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded', paths = { mjs: ORT + '.mjs', wasm: ORT + '.wasm' };
 const HUB = 'https://huggingface.co/OpenVoiceOS-Model-Exports/', SHELF = 'tte-ears-1';
@@ -30,10 +31,28 @@ const ready = (async () => {
 })();
 ready.then(() => postMessage({ type: 'ready' }), e => postMessage({ type: 'error', message: String(e?.message || e) }));
 
+// A third small free model (all-MiniLM-L6-v2, 23 MB): what a line means, to notice one said again in other words
+const SENSE = 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/751bff37182d3f1213fa05d7196b954e230abad9/', PARTS = { 'onnx/model_quantized.onnx': 22972370, 'tokenizer.json': 711661 };
+const senseFiles = () => Promise.all(Object.entries(PARTS).map(async ([name, size]) => {
+  const shelf = await caches.open(SHELF).catch(() => null), have = await shelf?.match(SENSE + name).catch(() => null);
+  if (have) { const b = new Uint8Array(await have.arrayBuffer()); if (b.length === size) return b; }
+  const r = await fetch(SENSE + name); if (!r.ok) throw new Error('download ' + r.status);
+  const b = new Uint8Array(await r.arrayBuffer()); if (b.length !== size) throw new Error('download cut off');
+  await shelf?.put(SENSE + name, new Response(b)).catch(() => {});
+  return b;
+}));
+let sense = null;                                           // starts downloading once the listening model is in
+ready.then(() => { sense = senseFiles(); sense.catch(() => { sense = null; }); }, () => {});
+
 let eyes = null;                                            // a second small free model that matches pictures to words
 const jobs = {
   async listen({ id, pcm, env }) {
     return { type: 'words', id, heard: await hearTake(pcm, env, await ready, done => postMessage({ type: 'part', id, done })) };
+  },
+  async mean({ id, texts }) {
+    const [model, tokens] = await (sense ||= senseFiles()), net = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
+    try { return { type: 'means', id, vectors: await meanings(ort, net, JSON.parse(new TextDecoder().decode(tokens)).model.vocab)(texts) }; }
+    finally { await net.release(); }                         // gives the memory back right away
   },
   async look({ id, pictures, lines }) {
     const { pipeline, env, RawImage } = await import(CDN + '@huggingface/transformers@4.4.0');
@@ -49,5 +68,5 @@ const jobs = {
 };
 let line = Promise.resolve();                               // one job at a time
 onmessage = ({ data }) => {
-  line = line.then(() => jobs[data.type](data)).then(postMessage, e => postMessage({ type: data.type === 'look' ? 'nolooks' : 'error', id: data.id, message: String(e?.message || e) }));
+  line = line.then(() => jobs[data.type](data)).then(postMessage, e => postMessage({ type: { look: 'nolooks', mean: 'nomeans' }[data.type] || 'error', id: data.id, message: String(e?.message || e) }));
 };

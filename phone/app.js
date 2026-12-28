@@ -1,11 +1,13 @@
 // The phone editor. Everything happens on the phone: read the videos, cut them, show them, save the result.
 //   cuts.js     decides what to cut           listen.js   turns the talking into words (background), with hear.js + ears.js
 //   place.js    decides when pop-ups come up  drafts.js   saves unfinished videos on the phone
+//   again.js    finds lines said again in other words
 import * as M from 'mediabunny';
 import * as C from './cuts.js';
 import * as Drafts from './drafts.js';
+import { sayAgain } from './again.js';
 import { openings, place } from './place.js';
-import { finish } from './hear.js';
+import { finish, mark } from './hear.js';
 
 const $ = id => document.getElementById(id);
 const W = 1080, H = 1920, PIC_W = 432, PIC_MAXH = 1056;      // same sizes as tools/render.py
@@ -20,7 +22,7 @@ let at = 0;              // where we are, in seconds of the finished video
 let heard = 'no';        // no | working | yes | failed
 let history = [], selWord = null, selItem = null, selClip = null, outFile = null;
 
-const show = id => ['start', 'busy', 'edit', 'done'].forEach(s => $(s).hidden = s !== id);
+const show = id => ['start', 'folder', 'busy', 'edit', 'done'].forEach(s => $(s).hidden = s !== id);
 const clock = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const isPic = x => !!x && 'id' in x;
@@ -60,10 +62,12 @@ const popUp = (id, more) => ({ id, s: 0, d: Math.min(MAX_POP, longest({ id })), 
 
 /* ---------- the first screen: videos, pop-ups, go ---------- */
 let takes = [], extras = [];                                // [{ id, file, thumb, dur }] and [{ id, hint }]
+const touch = matchMedia('(pointer:coarse)').matches;        // a phone or tablet, not a computer
+if (!touch) { $('stays').textContent = 'Your videos stay on your computer. Nothing gets uploaded.'; $('save').textContent = 'Save my video'; }
 const NOPE = {
-  old: 'Your phone needs an update for this to work. On iPhone: Settings, General, Software Update. Then try again.',
+  old: !touch ? 'This browser can\'t run the editor. Open this page in Chrome instead.' : 'Your phone needs an update for this to work. On iPhone: Settings, General, Software Update. Then try again.',
   novideo: 'I couldn\'t find a video in that file. Try picking a different one.',
-  codec: 'This browser can\'t open that type of video. Try opening this page in Safari on iPhone, or Chrome on Android.',
+  codec: !touch ? 'This browser can\'t open that type of video. Try Chrome, or open this page on your phone instead.' : 'This browser can\'t open that type of video. Try opening this page in Safari on iPhone, or Chrome on Android.',
   nosound: 'One of those videos has no sound, so I can\'t find the pauses. Pick ones where you\'re talking. You can add the silent one as a pop-up.',
 };
 const oops = e => { console.error(e); $('startBad').textContent = NOPE[e?.message] || 'That didn\'t open. Close your other apps and try again, or pick a different file.'; };
@@ -83,6 +87,14 @@ $('file').onchange = e => adding(e.target, async file => {
   takes.push({ id: newId(), file, dur, thumb: f && copyOf(f.canvas, 96, 128) });
 });
 $('extra').onchange = e => adding(e.target, async file => { extras.push({ id: await loadMedia(file), hint: '' }); });
+
+// On a computer, files can also be dropped right on their box
+for (const [card, input] of [['cardV', 'file'], ['cardP', 'extra']]) {
+  const c = $(card), hot = on => c.classList.toggle('hot', on);
+  c.ondragover = e => { e.preventDefault(); hot(true); }; c.ondragleave = e => { if (!c.contains(e.relatedTarget)) hot(false); };
+  c.ondrop = e => { e.preventDefault(); hot(false); if (!$('start').classList.contains('adding')) $(input).onchange({ target: { files: [...e.dataTransfer.files].filter(f => /^(video|image)\//.test(f.type) && (card === 'cardP' || /^video/.test(f.type))) } }); };
+}
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => e.preventDefault());       // a near miss shouldn't leave the page
 
 function drawStart() {
   const btn = (t, label, onclick, more = {}) => { const b = el('button', { type: 'button', className: 'mini', textContent: t, onclick, ...more }); b.setAttribute('aria-label', label); return b; };
@@ -213,11 +225,19 @@ function startWorker() {
     if (d.type === 'part' && w) w.x.done = d.done;
     if (d.type === 'words' && w) { waits.delete(d.id); if (!waits.size) crashMark(false); w.res(d.heard); }
     if (d.type === 'error') { console.error(d.message); if (!modelReady) { worker.terminate(); worker = null; giveUp(d.message); } else if (w) { waits.delete(d.id); if (!waits.size) crashMark(false); w.rej(new Error(d.message)); } }
+    if (/^(no)?means$/.test(d.type)) { sensing.get(d.id)?.(d.vectors); sensing.delete(d.id); if (d.message) console.warn(d.message); }
     if (d.type === 'looks' && d.id === job) whenFree(() => { stop(); placePops(d.looks); still(); spotPops(); });
     if (d.type === 'nolooks') { console.warn(d.message); spotPops(); }
     if (heard === 'working') status();
   };
 }
+const sensing = new Map(); let sensed = 0;
+/** What each line means, from the phone's own small model. Never holds the video up for long. */
+const mean = texts => new Promise((res, rej) => {
+  if (!worker) return rej(new Error('no worker'));
+  const id = ++sensed, t = setTimeout(() => { sensing.delete(id); rej(new Error('too slow')); }, 30000);
+  sensing.set(id, v => { clearTimeout(t); v ? res(v) : rej(new Error('no model')); }); worker.postMessage({ type: 'mean', id, texts });
+});
 const waits = new Map(); let asks = 0;                      // takes being listened to right now
 function giveUp(why) { crashMark(false); waits.forEach(w => w.rej(new Error(why))); waits.clear(); }
 function listenTo({ mono, env }, x) {
@@ -237,8 +257,11 @@ async function hearing(ears) {
     const all = await Promise.all(ears.map(x => x.said));
     if (V !== v || me !== job) return;
     const mono = new Float32Array(Math.round(V.dur * 16000)); for (const [i, x] of ears.entries()) mono.set((await x.opened).mono, Math.round(V.parts[i].off * 16000));
+    const takes = all.map((h, i) => ({ ...h, off: V.parts[i].off })); let marked = mark(V.env, takes);
+    try { crashMark(true); marked = await sayAgain(marked, mean); } catch (e) { console.warn(e); } finally { crashMark(false); }      // without it, only the repeats go
+    if (V !== v || me !== job) return;
     whenFree(() => {
-      const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, all.map((h, i) => ({ ...h, off: V.parts[i].off })), mono);
+      const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, takes, mono, marked);
       recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
       lookAtPops();
     });
@@ -294,26 +317,33 @@ async function saveDraft() {
       await Drafts.saveFiles(id, files);
     }
     const said = live.filter(w => !w.off).slice(0, 7).map(w => w.w).join(' ');
-    await Drafts.save({ id, when: Date.now(), takes: V.files.length, len, said, thumb: V.thumbs[0] || '', state: JSON.parse(JSON.stringify(stateNow())) });
+    await Drafts.save({ id, when: Date.now(), takes: V.files.length, len, said, thumb: lastFrame ? copyOf(lastFrame, 180, 320).toDataURL('image/jpeg', .75) : V.thumbs[0] || '', state: JSON.parse(JSON.stringify(stateNow())) });
     draft = id; saving = false; draftBtn('Saved ✓'); setTimeout(() => { if (!saving) draftBtn(); }, 1800);
     return true;
   } catch (e) {
     console.error(e); saving = false; draftBtn(); if (!draft) Drafts.remove(id).catch(() => {});
-    await ask('That didn\'t save. Your phone may be low on space. Your video is still open, so you can finish it now.', [['ok', 'Okay']]);
+    await ask('That didn\'t save. Your ' + (touch ? 'phone' : 'computer') + ' may be low on space. Your video is still open, so you can finish it now.', [['ok', 'Okay']]);
     return false;
   }
 }
 /** Once it's a draft, every change after that saves by itself. */
 function autosave() { if (!draft) return; clearTimeout(saveSoon); saveSoon = setTimeout(() => saveDraft(), 1200); }
 $('saveDraft').onclick = () => saveDraft();
+/** On the first screen, all drafts are one folder. It opens into a page with every draft on it. */
 async function drawDrafts() {
   let all = []; try { all = await Drafts.list(); } catch (e) { console.warn(e); }
-  $('drafts').hidden = !all.length;
-  $('draftList').replaceChildren(...all.map(d => el('li', {},
-    el('button', { className: 'draft', onclick: () => openDraft(d) }, d.thumb ? el('img', { src: d.thumb, alt: '' }) : el('span'),
-      el('b', { textContent: d.said ? d.said + '...' : 'Your video' }, el('small', { textContent: `${clock(d.len)}, saved ${new Date(d.when).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` }))),
-    (() => { const b = el('button', { className: 'mini', textContent: '×', onclick: async () => { if (await ask('Delete this draft? You can\'t get it back.', [['yes', 'Delete it'], ['', 'Keep it']])) { await Drafts.remove(d.id); drawDrafts(); } } }); b.setAttribute('aria-label', 'Delete this draft'); return b; })())));
+  const pic = d => d.thumb ? el('img', { src: d.thumb, alt: '' }) : el('span');
+  $('drafts').hidden = !all.length; $('draftN').textContent = `${all.length} video${all.length > 1 ? 's' : ''}`;
+  $('draftPile').replaceChildren(...all.slice(0, 3).reverse().map(pic));
+  if (!all.length && !$('folder').hidden) show('start');
+  $('draftList').replaceChildren(...all.map(d => {
+    const name = d.said ? d.said + '...' : 'Your video', del = el('button', { className: 'x', textContent: '×', onclick: async () => { if (await ask('Delete this draft? You can\'t get it back.', [['yes', 'Delete it'], ['', 'Keep it']])) { await Drafts.remove(d.id); drawDrafts(); } } });
+    del.setAttribute('aria-label', 'Delete this draft: ' + name);
+    return el('li', {}, el('button', { className: 'draft', onclick: () => openDraft(d) }, pic(d), el('em', { textContent: clock(d.len) }), el('b', { textContent: name }), el('small', { textContent: new Date(d.when).toLocaleDateString([], { month: 'short', day: 'numeric' }) })), del);
+  }));
 }
+$('drafts').onclick = () => { show('folder'); scrollTo(0, 0); };
+$('folderBack').onclick = () => show('start');
 async function openDraft(d) {
   busy('Opening your draft', '');
   try {
@@ -338,17 +368,17 @@ function status() {
   $('len').textContent = `${clock(V.dur)} is now ${clock(len)}`;
   const n = heard === 'yes' ? live.filter((w, i) => w.off && w.off !== 'you' && !(live[i - 1]?.off)).length : 0;
   const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : listenDone;
-  const busy = heard === 'working' || placing, pops = pics.filter(p => p.auto).length;
+  const busy = heard === 'working' || placing, pops = pics.filter(p => p.auto).length, m = unsure().length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'Your pauses are cut, but I couldn\'t check for mistakes. Check your internet and open the video again.'
-    : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. Tap Words to check.` : 'Done! Pauses cut. I didn\'t hear any mistakes.') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '');
+    : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '');
   $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
-  $('note').hidden = !!openPanel && !busy;                   // while it's still working, it stays in sight
+  $('note').hidden = !!openPanel && !busy && !wide.matches;                   // while it's still working, it stays in sight
 }
-const snap = () => { history.push(JSON.stringify({ off: words.map(w => w.off), pics, texts, caps, ops, splits })); if (history.length > 60) history.shift(); undoBtn(); autosave(); };
+const snap = () => { history.push(JSON.stringify({ off: words.map(w => w.off), ask: words.map(w => w.ask || 0), pics, texts, caps, ops, splits })); if (history.length > 60) history.shift(); undoBtn(); autosave(); };
 const undoBtn = () => $('undo').disabled = !history.length;
 $('undo').onclick = () => {
   const h = JSON.parse(history.pop()), src = C.toSrc(K, at);
-  if (h.off.length === words.length) words.forEach((w, i) => w.off = h.off[i]);
+  if (h.off.length === words.length) words.forEach((w, i) => { w.off = h.off[i]; w.ask = h.ask[i]; });
   pics = h.pics; texts = h.texts; caps = h.caps; ops = h.ops; splits = h.splits;
   selItem = selWord = selClip = null; stop(); recut(); at = C.toOut(K, src); undoBtn(); drawPanel(); still(); autosave();
 };
@@ -371,7 +401,7 @@ function ask(q, choices) {
 }
 
 /* ---------- drawing (the preview and the final video use the same code) ---------- */
-const SIZE = { s: 41, m: 48, l: 55 };
+const SIZE = { s: 41, m: 48, l: 55 }, sizeOf = x => SIZE[x.size || 'm'] || x.size;      // a name (how it starts out) or a number, once it's been changed
 function textLines(g, t) {
   const lines = [];
   for (const para of t.split('\n')) {
@@ -383,7 +413,9 @@ function textLines(g, t) {
   return lines;
 }
 function drawText(g, x) {
-  const F = SIZE[x.size || 'm']; g.font = `${F}px "TT Text", Poppins, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+  let F = sizeOf(x); const font = () => { g.font = `${F}px "TT Text", Poppins, sans-serif`; }; font();
+  const longest = Math.max(...x.text.split(/\s+/).map(w => g.measureText(w).width)); if (longest > .92 * W) { F *= .92 * W / longest; font(); }      // one long word never runs off the sides
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
   const L = textLines(g, x.text), lh = 1.18 * F, top = x.y * H - L.length * lh / 2; if (!L.length) return null;
   const bw = Math.max(...L.map(l => g.measureText(l.trim()).width)), px = .32 * F, py = .13 * F, box = [W / 2 - bw / 2 - px, top - py, bw + 2 * px, L.length * lh + 2 * py];
   if (x.style !== 'outline') { g.fillStyle = x.style === 'black' ? '#000' : '#fff'; g.beginPath(); g.roundRect(...box, .2 * F); g.fill(); }
@@ -423,7 +455,7 @@ function paint(g, size, frame, t, editing, pops) {
   for (const x of texts) if (x.text.trim() && isUp(x, t)) { const b = drawText(g, x); if (editing && selItem === x && b) outline(g, b); }
   const c = capAt(t), b = c && drawText(g, c); if (b && drag?.item === caps && drag.moved) outline(g, b);
 }
-const capAt = t => { const c = chunks.find(c => t >= c.s && t < c.e); return c?.text ? { text: c.text, style: 'outline', size: 'l', y: caps.y ?? .66 } : null; };      // drafts from before captions could move have no y
+const capAt = t => { const c = chunks.find(c => t >= c.s && t < c.e); return c?.text ? { text: c.text, style: 'outline', size: caps.size || 'l', y: caps.y ?? .66 } : null; };      // drafts from before captions could move have no y
 function outline(g, [x, y, w, h]) { g.strokeStyle = '#e5624c'; g.lineWidth = 6; g.setLineDash([18, 12]); g.strokeRect(x - 5, y - 5, w + 10, h + 10); g.setLineDash([]); }
 
 let lastFrame = null, wantStill = null;
@@ -531,6 +563,15 @@ tl.onscroll = () => {
   clearTimeout(handT); handT = setTimeout(() => { hand = false; }, 400);
   at = Math.max(0, Math.min(len - .02, tl.scrollLeft / PPS)); auto = tl.scrollLeft; still();
 };
+// Keys, for a computer: space plays, the arrows step, Delete cuts what's picked
+addEventListener('keydown', e => {
+  if (!V || $('edit').hidden || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const k = e.key;
+  if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); player ? stop() : play(); }
+  else if ((k === 'Delete' || k === 'Backspace') && !$('wbar').hidden) { e.preventDefault(); $('wcut').click(); }
+  else if (k.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !$('undo').disabled) { e.preventDefault(); $('undo').click(); }
+  else if (/^Arrow(Left|Right)$/.test(k) && e.target !== tl) tl.onkeydown(e);
+});
 tl.onkeydown = e => { const d = { ArrowLeft: -.1, ArrowRight: .1 }[e.key]; if (!d) return; e.preventDefault(); stop(); at = Math.max(0, Math.min(len - .02, at + d)); still(); };
 
 tlin.onpointerdown = e => {
@@ -603,7 +644,7 @@ async function makeThumbs(v) {                             // little pictures fo
       v.thumbs.push(c.toDataURL('image/jpeg', .6));
     }
     if (V === v && !pull) strip();
-  } catch (e) { console.error(e); }
+  } catch (e) { if (V === v) console.error(e); }
 }
 addEventListener('resize', () => { if (V && !$('edit').hidden) strip(); });
 
@@ -644,7 +685,10 @@ view.onpointercancel = () => { drag = null; };
 /* ---------- panels ---------- */
 let openPanel = null;
 const TITLES = { words: 'Words', pics: 'Pictures', texts: 'Text', caps: 'Captions' };
+const wide = matchMedia('(min-width:900px) and (min-height:540px)');      // a computer: the tools sit beside the video and stay open
+wide.onchange = () => { if (V && !$('edit').hidden) panel(openPanel); };
 function panel(name) {
+  if (wide.matches) name ||= 'words';
   openPanel = name; selWord = null; if (name === 'words' || name === 'caps') selItem = selClip = null; status();
   $('panel').hidden = !name; $('edit').classList.toggle('open', !!name);
   document.querySelectorAll('#tools button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === name));
@@ -659,9 +703,18 @@ function picked() { [...tlin.children].forEach(b => b.classList.toggle('sel', b.
 function drawPanel() { wbar(); ({ words: drawWords, pics: drawPics, texts: drawTexts, caps: drawCaps })[openPanel]?.(); }
 const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time. Your pauses are still cut. Check your internet and open the video again to retry.' : 'I\'m still listening. Your words will show up here in a moment.';
 
+/** Lines that may have been said twice in other words, still waiting for a yes or no. */
+const unsure = () => heard !== 'yes' ? [] : words.flatMap((w, i) => w.ask && !live[i].off && live.slice(w.ask[0] + 1, w.ask[1] + 1).some(x => !x.off) ? [i] : []);
 function drawWords() {
   const box = $('words'); box.textContent = '';
   $('wordsHint').textContent = heard !== 'yes' ? waiting() : live.length ? 'Crossed-out words are cut. Tap a word, then drag the orange ends to pick more.' : 'I didn\'t hear any words in this video.';
+  $('twice').replaceChildren(...unsure().map(i => {
+    const [a, b] = words[i].ask, say = (x, y) => '"' + live.slice(x, y + 1).filter(w => !w.off).map(w => w.w).join(' ') + '"';
+    const card = el('div', { className: 'card2' }), q = el('p', { textContent: 'Did you say this twice?' }), one = el('p', { textContent: '1. ' + say(i, a) }), two = el('p', { textContent: '2. ' + say(a + 1, b) }), row = el('div');
+    row.append(el('button', { textContent: 'Cut the first one', className: 'go2', onclick: () => { snap(); stop(); const s = words[i].s; for (let k = i; k <= a; k++) words[k].off ||= 'again'; if (ops.length) ops.push({ cut: [s, words[a].e] }); delete words[i].ask; selWord = null; recut(); at = Math.max(0, C.toOut(K, s) - 1); drawPanel(); still(); } }),
+      el('button', { textContent: 'Keep both', onclick: () => { snap(); delete words[i].ask; drawPanel(); } }));
+    card.append(q, one, two, row); return card;
+  }));
   live.forEach((w, i) => { const s = el('span', { textContent: w.w, className: w.off ? 'off' : '' }); s.dataset.i = i; s.onclick = () => tapWord(i); box.append(s, ' '); });
   markWord(); markSel();
 }
@@ -709,7 +762,7 @@ function wbar() {
   $('wbar').hidden = !(w || item || clip); $('wsplit').hidden = !clip; $('wall').hidden = !item || selItem.d > 900 || isPic(selItem) && !!media.get(selItem.id).dur;
   if (w) {
     const [a, b] = w, off = live.slice(a, b + 1).every(x => x.off), n = b - a + 1;
-    $('wbarT').textContent = off ? { repeat: 'You said it again, so this take is cut.', mistake: 'Cut as a mistake.', filler: 'Cut as filler.' }[live[a].off] || 'This is cut.' : `${n} word${n > 1 ? 's' : ''} picked`;
+    $('wbarT').textContent = off ? { repeat: 'You said it again, so this take is cut.', again: 'You said it again in other words, so this try is cut.', mistake: 'Cut as a mistake.', filler: 'Cut as filler.' }[live[a].off] || 'This is cut.' : `${n} word${n > 1 ? 's' : ''} picked`;
     $('wcut').textContent = off ? 'Put it back' : 'Cut';
   } else if (item) { const [a, b] = span(selItem); $('wbarT').textContent = `Up for ${(b - a).toFixed(1)} sec`; $('wcut').textContent = 'Remove'; }
   else if (clip) { $('wbarT').textContent = 'Drag the ends to trim.'; $('wcut').textContent = 'Cut'; }
@@ -750,13 +803,23 @@ function drawPics() {
   $('picHint').textContent = isPic(selItem) ? 'Drag it on the video to move it. Drag its ends on the strip to set when it starts and stops.' + (media.get(selItem.id).vid ? ' Its own sound is off.' : '') : pics.length ? 'Tap a pop-up on the strip to change it.' : 'It pops up at the spot you\'re stopped on.';
 }
 $('addText').onclick = () => { stop(); snap(); const t = { text: '', s: C.toSrc(K, 0), d: 10, style: 'white', size: 'm', y: .2 }; texts.push(t); selItem = t; at = 0; selClip = null; strip(); drawPanel(); still(); $('textIn').focus(); };
-$('textIn').oninput = e => { if (!selItem || !('text' in selItem)) return; selItem.text = e.target.value; const b = [...tlin.children].find(b => b.item === selItem); if (b) b.firstChild.textContent = selItem.text.trim() || 'Text'; redraw(); autosave(); };
+$('textIn').oninput = e => { if (!selItem || !('text' in selItem)) return; selItem.text = e.target.value; textRows(); const b = [...tlin.children].find(b => b.item === selItem); if (b) b.firstChild.textContent = selItem.text.trim() || 'Text'; redraw(); autosave(); };
+/** The size slider, for a text or for the captions. what() gives back whichever one it's for. */
+function sizer(id, what, start) {
+  const r = $(id); let moving = false;
+  r.oninput = () => { const x = what(); if (!x) return; if (!moving) { snap(); moving = true; } x.size = +r.value; redraw(); };
+  r.onchange = () => { moving = false; autosave(); };
+  return () => { const x = what(); if (x) r.value = sizeOf({ size: x.size || start }); };
+}
+const textSize = sizer('textSize', () => selItem && 'text' in selItem ? selItem : null, 'm'), capSize = sizer('capSize', () => caps, 'l');
+const textRows = () => { const t = $('textIn'); t.rows = 1; t.rows = Math.min(4, Math.max(1, Math.round((t.scrollHeight - 20) / 24))); };      // one line to start, taller as you type
 function drawTexts() {
   const x = selItem && 'text' in selItem ? selItem : null;
   $('textForm').hidden = !x; $('addText').hidden = !!x;
   $('textHint').textContent = x ? 'Drag its ends on the strip to set when it starts and stops.' : texts.length ? 'Tap a text on the strip to change it.' : 'It starts at the beginning and stays up for 10 seconds. Then drag it to change that.';
   if (!x) return;
-  if ($('textIn').value !== x.text) $('textIn').value = x.text;
+  textSize();
+  if ($('textIn').value !== x.text) $('textIn').value = x.text; textRows();
   $('textStyle').replaceWith(Object.assign(seg([['white', 'White'], ['black', 'Black'], ['outline', 'Outline']], x.style, v => { snap(); x.style = v; drawTexts(); redraw(); }), { id: 'textStyle' }));
 }
 $('capOn').onchange = e => { snap(); caps.on = e.target.checked; recap(); drawCaps(); if (caps.on && !player && !capAt(at)) { const c = chunks.find(c => c.s >= at) || chunks[0]; if (c) { at = c.s + .01; still(); } } redraw(); };
@@ -764,6 +827,7 @@ function drawCaps() {
   $('capOn').checked = caps.on; $('capOn').disabled = heard !== 'yes';
   $('capHint').textContent = heard !== 'yes' ? waiting() : caps.on ? 'Drag the captions on your video to move them up or down. Fix any word that\'s wrong below. Then skip TikTok\'s Captions button when you post.' : 'Leave this off if you\'d rather add captions in TikTok.';
   $('capMode').replaceWith(Object.assign(seg([['few', 'A few words'], ['one', 'One word at a time']], caps.mode, v => { snap(); caps.mode = v; recap(); drawCaps(); redraw(); }), { id: 'capMode', hidden: !caps.on }));
+  $('capSizeRow').hidden = !caps.on; capSize();
   $('caps').className = caps.mode;
   $('caps').replaceChildren(...chunks.map(c => {
     const i = el('input', { type: 'text', value: c.text, onfocus: () => { stop(); at = c.s + .01; still(); }, onchange: e => { snap(); caps.fixes[caps.mode][c.key] = e.target.value; recap(); redraw(); } });

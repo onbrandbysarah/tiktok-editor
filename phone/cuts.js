@@ -114,7 +114,7 @@ export function findMistakes(words) {
     // "I want to, I want to show you": the same 2+ words twice in a row
     for (let i = 0; i < n && !changed; i++)
       for (let m = Math.min(12, (n - i) >> 1); m >= 2 && !changed; m--)
-        if (t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + j]))) drop(i, i + m);
+        if (t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + j])) && !(m < 6 && !ends(i) && k.slice(i, i + m).some(x => /[.?!]$/.test(W[x].w)))) drop(i, i + m);     // "You need a plan. A plan tells you..." stays
     if (changed) continue;
 
     // "and now looking back, now looking, and now looking back": a stumble between two tries
@@ -140,7 +140,7 @@ export function findMistakes(words) {
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 4, i + 14) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       const rest = j - i - m, last = t[j - 1];
-      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !/[.?!]$/.test(W[k[j - 1]].w) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
+      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !k.slice(i, j).some(x => /[.?!]$/.test(W[x].w)) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
     }
     if (changed) continue;
 
@@ -165,6 +165,8 @@ export function findMistakes(words) {
       if (!same(t[i], t[j]) || (m > 2 && !same(t[i + 1], t[j + 1]))) continue;
       const A = t.slice(i, j), B = t.slice(j, j + Math.ceil(m * 1.25) + 1), hit = lcs(A, B) / m;
       const quit = !ends(j) && gap(j) > .4;
+      if (ends(j) && !ends(i) && m < 6) continue;                             // "...the better you get. The better you get..."
+      if (ends(j) && ends(j + m) && m > 4 && !starts.some(x => x > j && x < j + m) && !B.some(x => same(x, t[j - 1]))) continue;      // "...on day one. ...on day two."
       if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85)) { drop(i, j); break outer; }
       // the other way round: a full take, then only the start of it again before moving on
       const e = starts.find(x => x > j) ?? n, C = t.slice(j, e), c = C.length;
