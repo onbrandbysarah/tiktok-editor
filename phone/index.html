@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#004346">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="TikTok editor">
+<title>TikTok editor</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="start" class="screen">
+  <img src="logo.png" alt="Online Business 'Tok" class="logo">
+  <h1>Pick your video. I'll cut the pauses.</h1>
+  <label class="go" id="pick"><input type="file" id="file" accept="video/*">Choose a video</label>
+  <p class="fine">Your video stays on your phone. Nothing gets uploaded.</p>
+  <p class="bad" id="startBad" role="alert"></p>
+</section>
+
+<section id="busy" class="screen" hidden>
+  <div class="ring" aria-hidden="true"></div>
+  <h1 id="busyT">Cutting your pauses</h1>
+  <div class="bar" id="busyBar" hidden><i></i></div>
+  <p class="fine" id="busyP"></p>
+  <button id="busyX" class="ghost" hidden>Stop</button>
+</section>
+
+<section id="edit" hidden>
+  <header>
+    <button id="again" class="ghost">New video</button>
+    <p id="len" aria-live="polite"></p>
+    <button id="undo" class="ghost" disabled>Undo</button>
+  </header>
+  <p id="note" class="note" aria-live="polite" hidden></p>
+  <div class="stage">
+    <canvas id="view" width="540" height="960" aria-label="Your video. Tap to play or pause."></canvas>
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+  </div>
+  <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Move through your video">
+
+  <div class="panel" id="panel" hidden>
+    <div class="phead"><h2 id="ptitle"></h2><button id="pclose" class="ghost">Done</button></div>
+
+    <div data-panel="words">
+      <p class="hint" id="wordsHint"></p>
+      <div id="words"></div>
+    </div>
+
+    <div data-panel="pics">
+      <label class="add"><input type="file" id="picFile" accept="image/*">Add a picture here</label>
+      <p class="hint">It pops up at the spot you're paused on. Drag it on the video to move it.</p>
+      <div id="pics" class="rows"></div>
+    </div>
+
+    <div data-panel="texts">
+      <button class="add" id="addText">Add text here</button>
+      <p class="hint">Drag it up or down on the video to move it.</p>
+      <div id="texts" class="rows"></div>
+    </div>
+
+    <div data-panel="caps">
+      <label class="switch"><input type="checkbox" id="capOn"><span>Put captions on my video</span></label>
+      <p class="hint" id="capHint"></p>
+      <div id="caps" class="rows"></div>
+    </div>
+  </div>
+
+  <div class="wbar" id="wbar" hidden><span id="wbarT"></span><button id="wcut"></button><button id="wx" class="ghost">Cancel</button></div>
+
+  <nav id="tools">
+    <button data-tool="words">Words</button>
+    <button data-tool="pics">Pictures</button>
+    <button data-tool="texts">Text</button>
+    <button data-tool="caps">Captions</button>
+  </nav>
+  <button id="make" class="go">Make my final video</button>
+</section>
+
+<section id="done" class="screen" hidden>
+  <video id="out" playsinline controls></video>
+  <h1 id="doneT">Your video is ready</h1>
+  <button id="save" class="go">Save to my phone</button>
+  <p class="fine" id="doneP"></p>
+  <button id="backEdit" class="ghost">Change something</button>
+</section>
+
+<script>
+  var oldPhone = 'Your phone needs an update for this to work. On iPhone: Settings, General, Software Update. Then try again.';
+  if (!window.VideoEncoder) document.getElementById('startBad').textContent = oldPhone;
+</script>
+<script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
+<script type="module" src="app.js" onerror="document.getElementById('startBad').textContent='This page didn\'t load all the way. Check your internet and refresh.'"></script>
+</body>
+</html>
