@@ -51,7 +51,11 @@
     <canvas id="view" width="540" height="960" aria-label="Your video. Tap to play or pause."></canvas>
     <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
   </div>
-  <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Move through your video">
+  <div class="strip" id="strip">
+    <div id="tl" tabindex="0" role="slider" aria-label="Your video strip. Slide it to move through your video." aria-valuemin="0"><div id="tlin"></div></div>
+    <div class="needle" aria-hidden="true"></div>
+    <output id="time"></output>
+  </div>
 
   <div class="panel" id="panel" hidden>
     <div class="phead"><h2 id="ptitle"></h2><button id="pclose" class="ghost">Done</button></div>
@@ -63,24 +67,27 @@
 
     <div data-panel="pics">
       <label class="add"><input type="file" id="picFile" accept="image/*">Add a picture here</label>
-      <p class="hint">It pops up at the spot you're paused on. Drag it on the video to move it.</p>
-      <div id="pics" class="rows"></div>
+      <p class="hint" id="picHint"></p>
     </div>
 
     <div data-panel="texts">
       <button class="add" id="addText">Add text here</button>
-      <p class="hint">Drag it up or down on the video to move it.</p>
-      <div id="texts" class="rows"></div>
+      <p class="hint" id="textHint"></p>
+      <div id="textForm" hidden>
+        <textarea id="textIn" rows="2" placeholder="Type your text" aria-label="Your text"></textarea>
+        <div class="seg" id="textStyle"></div>
+      </div>
     </div>
 
     <div data-panel="caps">
       <label class="switch"><input type="checkbox" id="capOn"><span>Put captions on my video</span></label>
+      <div class="seg" id="capMode"></div>
       <p class="hint" id="capHint"></p>
-      <div id="caps" class="rows"></div>
+      <div id="caps"></div>
     </div>
   </div>
 
-  <div class="wbar" id="wbar" hidden><span id="wbarT"></span><button id="wcut"></button><button id="wx" class="ghost">Cancel</button></div>
+  <div class="wbar" id="wbar" hidden><span id="wbarT"></span><button id="wsplit" class="ghost">Split</button><button id="wall" class="ghost">Whole video</button><button id="wcut"></button><button id="wx" class="ghost">Done</button></div>
 
   <nav id="tools">
     <button data-tool="words">Words</button>

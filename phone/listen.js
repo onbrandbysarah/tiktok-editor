@@ -19,7 +19,7 @@ const ready = pipeline('automatic-speech-recognition', MODEL, {
 });
 ready.then(() => postMessage({ type: 'ready' }), e => postMessage({ type: 'error', message: String(e?.message || e) }));
 
-onmessage = async ({ data: { id, pcm, parts } }) => {
+onmessage = async ({ data: { id, pcm, parts, again } }) => {
   try {
     const hear = await ready, words = [];
     for (let i = 0; i < parts.length; i++) {
@@ -29,8 +29,8 @@ onmessage = async ({ data: { id, pcm, parts } }) => {
         const w = c.text.trim(), a = c.timestamp[0], b = c.timestamp[1] ?? e - s;
         if (w && !/^[\[(♪*]/.test(w)) words.push({ w, s: s + a, e: s + Math.max(a + .05, Math.min(b, e - s)) });
       }
-      postMessage({ type: 'part', id, done: (i + 1) / parts.length });
+      if (!again) postMessage({ type: 'part', id, done: (i + 1) / parts.length });
     }
-    postMessage({ type: 'words', id, words });
+    postMessage({ type: 'words', id, words, again });
   } catch (e) { postMessage({ type: 'error', id, message: String(e?.message || e) }); }
 };

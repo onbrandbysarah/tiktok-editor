@@ -12,6 +12,21 @@ test('keeps the last take of a repeated line', () => {
   assert.equal(left('So I want to I want to show you this'), 'So I want to show you this');
 });
 test('takes out ums', () => assert.equal(left('Um, today I will uh show you'), 'today I will show you'));
+// "|" is a pause of 0.8 s
+const talk = s => { let at = 0; return s.split(' ').flatMap(w => { if (w === '|') { at += .8; return []; } const x = { w, s: at, e: at + .25 }; at += .3; return [x]; }); };
+const best = s => C.findMistakes(talk(s)).filter(w => !w.off).map(w => w.w).join(' ');
+test('finds takes that were dropped, flubbed or said slightly differently', () => {
+  assert.equal(best('If you want more clients you | If you want more clients on TikTok you need this'), 'If you want more clients on TikTok you need this');
+  assert.equal(best('Here are three ways to grow you sales | Here are three ways to grow your sales today'), 'Here are three ways to grow your sales today');
+  assert.equal(best('I help coaches sell. | My offer is for | sorry, let me start over. | My offer is for busy moms.'), 'I help coaches sell. My offer is for busy moms.');
+  assert.equal(best('This is the best way to sell on stories. | This is the best | Next, reply to every comment.'), 'This is the best way to sell on stories. Next, reply to every comment.');
+  assert.equal(best('Post every day. | oops | Then rest.'), 'Post every day. Then rest.');
+});
+test('dragged ends win over the automatic cuts', () => {
+  assert.deepEqual(C.applyOps([[1, 2], [3, 4]], [{ keep: [1.5, 2] }, { cut: [3.5, 5] }], 9), [[1, 1.5], [3, 5]]);
+  assert.deepEqual(C.applyOps([[1, 2]], [{ cut: [4, 5] }, { keep: [4, 5] }], 9), [[1, 2]]);
+  assert.equal(C.clips([{ s: 1, e: 4, o: 0 }], [2]).length, 2);
+});
 test('leaves lines alone that only start the same way', () => {
   for (const s of ['You don\'t have to do any sales calls. You don\'t have to do any funky monkey You\'re going to make sales',
     'The first thing is email. The second thing is email too.', 'It is very very good']) assert.equal(left(s), s);
@@ -34,6 +49,14 @@ test('a word that is put back comes back', () => {
   const len = () => C.total(C.keeps(C.allCuts(env, w, env.dur), env.dur));
   const cut = len(); w[0].off = false;
   assert.ok(cut < 1.2 && len() > 2);
+});
+test('notices talking that no words were heard for', () => {
+  assert.equal(C.missed(env, [{ w: 'one', s: 1, e: 2 }]).length, 1);
+  assert.equal(C.missed(env, [{ w: 'one', s: 1, e: 2 }, { w: 'two', s: 2.8, e: 3.8 }]).length, 0);
+});
+test('one word at a time', () => {
+  const w = [{ w: 'one', s: 1, e: 2 }, { w: 'two.', s: 2.8, e: 3.8 }], K = C.keeps(C.allCuts(env, w, env.dur), env.dur);
+  assert.deepEqual(C.captionChunks(w, K, {}, true).map(c => c.text), ['one', 'two']);
 });
 test('captions follow the cut video and use fixes', () => {
   const w = [{ w: 'one', s: 1, e: 2 }, { w: 'two.', s: 2.8, e: 3.8 }], K = C.keeps(C.allCuts(env, w, env.dur), env.dur);
