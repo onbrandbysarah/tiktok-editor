@@ -3,7 +3,7 @@
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0';
 
 // "?small" is the lighter model, for phones that ran out of room with the normal one (see app.js)
-const MODEL = `onnx-community/whisper-${self.location.search === '?small' ? 'tiny' : 'base'}.en_timestamped`;
+const MODEL = `onnx-community/whisper-${import.meta.url.endsWith('?small') ? 'tiny' : 'base'}.en_timestamped`;
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded';
 env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = { mjs: ORT + '.mjs', wasm: ORT + '.wasm' };   // the plain engine: half the download of the default

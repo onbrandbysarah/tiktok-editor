@@ -85,7 +85,10 @@ const CRASH = 'tte-listen-crash', crashes = (() => { try { return +localStorage.
 const crashMark = on => { try { on ? localStorage.setItem(CRASH, crashes + 1) : localStorage.setItem(CRASH, crashes); } catch {} };
 function startWorker() {
   if (worker || crashes > 1) return;
-  worker = new Worker(new URL('./listen.js' + (crashes ? '?small' : ''), import.meta.url), { type: 'module' });
+  // The page can sit on another site than its files (see fg-page-code.txt), and a browser only starts a
+  // background worker from its own site, so a one-line local one pulls in the real file.
+  const file = new URL('./listen.js' + (crashes ? '?small' : ''), import.meta.url).href;
+  worker = new Worker(URL.createObjectURL(new Blob([`import ${JSON.stringify(file)};`], { type: 'text/javascript' })), { type: 'module' });
   worker.onerror = () => { worker = null; if (heard === 'working') { crashMark(false); heard = 'failed'; status(); drawPanel(); } };
   worker.onmessage = ({ data: d }) => {
     if (d.type === 'load') listenNote = `Pauses are cut. Getting ready to find mistakes (first time only)... ${Math.round(d.got / d.of * 100)}%`;
