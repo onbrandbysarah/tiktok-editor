@@ -19,6 +19,14 @@ export function envelope(pcm, rate) {
   return { db, dur: pcm.length / rate, quiet: Math.min(top - 9, Math.max(pct(s, .02) + 8, top - 16)), voice: top - 15 };
 }
 
+/** Several takes as one: each is measured on its own first, so a quiet take next to a loud one still gets its pauses cut. */
+export function joinEnvelopes(list) {
+  if (list.length === 1) return list[0];
+  const db = new Float32Array(list.reduce((n, e) => n + e.db.length, 0)); let o = 0, room = 0, dur = 0;
+  for (const e of list) { db.set(e.db.map(d => d - e.quiet), o); o += e.db.length; dur += e.dur; room += (e.voice - e.quiet) / list.length; }
+  return { db, dur, quiet: 0, voice: room };
+}
+
 /** Every quiet gap, as [start, end], keeping a hair of room at each side. */
 export function pauses(env, air = 0.03, mingap = 0.12) {
   const { db, dur, quiet } = env, N = db.length, loud = Array.from(db, d => d > quiet);
@@ -56,18 +64,25 @@ export function tighten(words, env) {
   });
 }
 
-const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '');
+export const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '').replace(/^gonna$/, 'going').replace(/^wanna$/, 'want');   // it's heard either way
 function typos(a, b) {
   let p = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = c; }
   return p[b.length];
 }
 // the same word, allowing for a cut-off ending or being heard slightly differently
-const same = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a) || typos(a, b) <= (Math.min(a.length, b.length) > 7 ? 2 : 1)));
+export const same = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a) || typos(a, b) <= (Math.min(a.length, b.length) > 7 ? 2 : 1)));
 function lcs(a, b) {
   let p = new Array(b.length + 1).fill(0);
   for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; }
   return p[b.length];
+}
+
+/** Does the first try come back right away in the next words, from its first word to its last? */
+export function saidAgain(a, b) {
+  const A = a.map(norm).filter(Boolean), B = b.map(norm).filter(Boolean).slice(0, Math.ceil(A.length * 1.25) + 1), back = x => B.some(y => same(x, y));
+  const hit = lcs(A, B) / A.length;
+  return A.length > 1 && (hit >= .75 || hit >= .5 && back(A[0]) && back(A[A.length - 1]));
 }
 
 const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
@@ -107,12 +122,19 @@ export function findMistakes(words) {
         if (t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + j]))) drop(i, i + m);
     if (changed) continue;
 
+    // "and now looking back, now looking, and now looking back": a stumble between two tries
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      if (m >= 3 && i + m < j && j - i - m <= m && t.slice(i + m, j).every(x => t.slice(i, i + m).some(y => same(x, y)))) drop(i, j);
+    }
+    if (changed) continue;
+
     // A line said again. Nearly all of the first take has to come back in the next one, so
     // "You don't have to do X. You don't have to do Y." is left alone. A take that was
     // dropped halfway (a pause, no full stop) needs a little less to count.
     outer: for (const j of starts) for (const i of starts) {
       const m = j - i;
-      if (m < 2 || m > 60 || W[k[j]].s - W[k[i]].s > 45) continue;
+      if (m < 2 || m > 400 || W[k[j]].s - W[k[i]].s > 180) continue;
       if (!same(t[i], t[j]) || (m > 2 && !same(t[i + 1], t[j + 1]))) continue;
       const A = t.slice(i, j), B = t.slice(j, j + Math.ceil(m * 1.25) + 1), hit = lcs(A, B) / m;
       const quit = !ends(j) && gap(j) > .4;
@@ -152,9 +174,9 @@ export function allCuts(env, words, dur) {
   const kept = words.filter(w => !w.off);
   for (let i = -1; i < kept.length; i++) {
     const a = kept[i], b = kept[i + 1], from = a ? a.e : 0, to = b ? b.s : dur;
-    const gone = words.some(w => w.off && w.s >= from - .01 && w.e <= to + .01);
-    if (gone) {                                            // words taken out
-      const s = a ? from + .07 : 0, e = b ? to - .08 : dur;
+    const gone = words.filter(w => w.off && w.s >= from - .01 && w.e <= to + .01);
+    if (gone.length) {                                     // words taken out (a restart brings its own exact seam)
+      const s = a ? gone[0].from ?? from + .07 : 0, e = b ? gone[gone.length - 1].to ?? to - .08 : dur;
       if (e - s > .05) cuts.push([s, e]);
     } else if (a && b && to - from < 1.2 && real(a) && real(b)) {   // a breath between two words
       let s = from + .03, e = to - .03;

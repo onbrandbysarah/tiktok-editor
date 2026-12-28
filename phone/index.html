@@ -24,12 +24,29 @@
   <p class="bad" id="gateBad" role="alert"></p>
 </form>
 
-<section id="start" class="screen" hidden>
+<section id="start" class="setup" hidden>
   <img src="logo.png" alt="Online Business 'Tok" class="logo">
-  <h1>Pick your video. I'll cut the pauses.</h1>
-  <label class="go" id="pick"><input type="file" id="file" accept="video/*">Choose a video</label>
-  <p class="fine">Your video stays on your phone. Nothing gets uploaded.</p>
+  <h1>Let's edit your TikTok</h1>
+  <div class="card" id="drafts" hidden>
+    <h2>Your drafts</h2>
+    <ul id="draftList"></ul>
+  </div>
+  <div class="card">
+    <h2>Your video</h2>
+    <ul id="takes"></ul>
+    <label class="add"><input type="file" id="file" accept="video/*" multiple><span id="fileT">Add your video</span></label>
+    <p class="hint" id="takesHint"></p>
+  </div>
+  <div class="card">
+    <h2>Pictures and video pop-ups <small>optional</small></h2>
+    <ul id="extras"></ul>
+    <label class="add"><input type="file" id="extra" accept="image/*,video/*" multiple><span id="extraT">Add pictures or videos</span></label>
+    <p class="hint" id="extrasHint"></p>
+  </div>
   <p class="bad" id="startBad" role="alert"></p>
+  <button id="begin" class="go" disabled>Start editing my video</button>
+  <p class="fine">Your videos stay on your phone. Nothing gets uploaded.</p>
+  <p class="fine" id="homeTip" hidden>Want this as an app? In Safari, tap Share, then Add to Home Screen.</p>
 </section>
 
 <section id="busy" class="screen" hidden>
@@ -42,11 +59,12 @@
 
 <section id="edit" hidden>
   <header>
-    <button id="again" class="ghost">New video</button>
+    <button id="again" class="ghost">Back</button>
     <p id="len" aria-live="polite"></p>
+    <button id="saveDraft" class="ghost">Save draft</button>
     <button id="undo" class="ghost" disabled>Undo</button>
   </header>
-  <p id="note" class="note" aria-live="polite" hidden></p>
+  <div id="note" class="note" role="status" hidden><i class="ring" aria-hidden="true"></i><span id="noteT"></span><b id="noteBar"></b></div>
   <div class="stage">
     <canvas id="view" width="540" height="960" aria-label="Your video. Tap to play or pause."></canvas>
     <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
@@ -66,7 +84,7 @@
     </div>
 
     <div data-panel="pics">
-      <label class="add"><input type="file" id="picFile" accept="image/*">Add a picture here</label>
+      <label class="add"><input type="file" id="picFile" accept="image/*,video/*" multiple>Add a picture or video here</label>
       <p class="hint" id="picHint"></p>
     </div>
 
@@ -104,6 +122,7 @@
   <button id="save" class="go">Save to my phone</button>
   <p class="fine" id="doneP"></p>
   <button id="backEdit" class="ghost">Change something</button>
+  <button id="another" class="ghost">Start a new video</button>
 </section>
 
 <script>

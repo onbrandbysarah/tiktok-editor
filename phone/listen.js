@@ -1,6 +1,7 @@
 // Turns the talking into words, on the phone itself. Runs in the background so the page stays smooth.
 // The first time, it downloads a small free listening model (OpenAI Whisper); the phone keeps it after that.
-import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0';
+import { pipeline, env, RawImage } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.4.0';
+import { hearAll } from './hear.js';
 
 // "?small" is the lighter model, for phones that ran out of room with the normal one (see app.js)
 const MODEL = `onnx-community/whisper-${import.meta.url.endsWith('?small') ? 'tiny' : 'base'}.en_timestamped`;
@@ -19,18 +20,25 @@ const ready = pipeline('automatic-speech-recognition', MODEL, {
 });
 ready.then(() => postMessage({ type: 'ready' }), e => postMessage({ type: 'error', message: String(e?.message || e) }));
 
-onmessage = async ({ data: { id, pcm, parts, again } }) => {
-  try {
-    const hear = await ready, words = [];
-    for (let i = 0; i < parts.length; i++) {
-      const [s, e] = parts[i], bit = pcm.slice(Math.floor(s * 16000), Math.floor(e * 16000));
-      const r = await hear(bit, { return_timestamps: 'word' });
-      for (const c of r.chunks || []) {
-        const w = c.text.trim(), a = c.timestamp[0], b = c.timestamp[1] ?? e - s;
-        if (w && !/^[\[(♪*]/.test(w)) words.push({ w, s: s + a, e: s + Math.max(a + .05, Math.min(b, e - s)) });
-      }
-      if (!again) postMessage({ type: 'part', id, done: (i + 1) / parts.length });
+let eyes = null;                                            // a second small free model that matches pictures to words
+const jobs = {
+  async listen({ id, pcm, env: loud, joins }) {
+    const hear = await ready;
+    // more than about 9 pieces of words a second means it's stuck in a loop, so it stops there (see wordsIn in hear.js)
+    const ask = async (s, e) => (await hear(pcm.slice(Math.floor(s * 16000), Math.floor(e * 16000)), { return_timestamps: 'word', max_new_tokens: Math.min(440, Math.ceil(20 + (e - s) * 9)) })).chunks || [];
+    return { type: 'words', id, words: await hearAll(pcm, loud, ask, { joins, step: done => postMessage({ type: 'part', id, done }) }) };
+  },
+  async look({ id, pictures, lines }) {
+    eyes ||= pipeline('zero-shot-image-classification', 'onnx-community/TinyCLIP-ViT-8M-16-Text-3M-YFCC15M-ONNX', { device: 'wasm', dtype: 'q8' });
+    const see = await eyes, looks = {};
+    for (const p of pictures) {
+      const r = await see(new RawImage(p.data, p.width, p.height, 4).rgb(), lines, { hypothesis_template: '{}' });
+      looks[p.id] = lines.map(l => r.find(x => x.label === l)?.score || 0);
     }
-    postMessage({ type: 'words', id, words, again });
-  } catch (e) { postMessage({ type: 'error', id, message: String(e?.message || e) }); }
+    return { type: 'looks', id, looks };
+  },
+};
+let line = Promise.resolve();                               // one job at a time
+onmessage = ({ data }) => {
+  line = line.then(() => jobs[data.type](data)).then(postMessage, e => postMessage({ type: data.type === 'look' ? 'nolooks' : 'error', id: data.id, message: String(e?.message || e) }));
 };
