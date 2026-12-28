@@ -15,7 +15,16 @@
 </head>
 <body>
 
-<section id="start" class="screen">
+<form id="gate" class="screen">
+  <img src="logo.png" alt="Online Business 'Tok" class="logo">
+  <h1>TikTok editor</h1>
+  <p class="fine">Enter the password Sarah gave you.</p>
+  <input id="pw" type="password" autocomplete="current-password" autocapitalize="characters" aria-label="Password" placeholder="Password">
+  <button class="go">Open my editor</button>
+  <p class="bad" id="gateBad" role="alert"></p>
+</form>
+
+<section id="start" class="screen" hidden>
   <img src="logo.png" alt="Online Business 'Tok" class="logo">
   <h1>Pick your video. I'll cut the pauses.</h1>
   <label class="go" id="pick"><input type="file" id="file" accept="video/*">Choose a video</label>
@@ -92,9 +101,9 @@
 
 <script>
   var oldPhone = 'Your phone needs an update for this to work. On iPhone: Settings, General, Software Update. Then try again.';
-  if (!window.VideoEncoder) document.getElementById('startBad').textContent = oldPhone;
+  if (!window.VideoEncoder) document.getElementById('gateBad').textContent = oldPhone;
 </script>
 <script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
-<script type="module" src="app.js" onerror="document.getElementById('startBad').textContent='This page didn\'t load all the way. Check your internet and refresh.'"></script>
+<script type="module" src="app.js" onerror="document.getElementById('gateBad').textContent='This page didn\'t load all the way. Check your internet and refresh.'"></script>
 </body>
 </html>

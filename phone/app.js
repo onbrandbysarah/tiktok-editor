@@ -431,4 +431,18 @@ $('backEdit').onclick = () => { $('out').pause(); show('edit'); if (later) { lat
 addEventListener('beforeunload', e => { if (V && !$('edit').hidden && history.length) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
 document.fonts.load('48px "TT Text"');
-startWorker();   // start fetching the listening model right away, so it's ready sooner
+
+/* ---------- password (the same one as the client guide; only its fingerprint is stored here) ---------- */
+const PASS = '034e5e27c9df87d000754105a436d041d340447eeb84d9350bb7258d8815795f', KEY = 'tte-phone-ok';
+function unlock() {
+  $('gate').hidden = true; show('start');
+  startWorker();   // start fetching the listening model right away, so it's ready sooner
+}
+$('gate').onsubmit = async e => {
+  e.preventDefault();
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode($('pw').value.trim().toUpperCase()));
+  if ([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') !== PASS) { $('gateBad').textContent = "That's not it. Check the password and try again."; return; }
+  try { localStorage.setItem(KEY, PASS); } catch {}
+  $('pw').blur(); unlock();
+};
+try { if (localStorage.getItem(KEY) === PASS) unlock(); } catch {}
