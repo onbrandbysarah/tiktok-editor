@@ -412,13 +412,28 @@ function textLines(g, t) {
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
   return lines;
 }
+/** The color behind a text hugs every line, like TikTok's: one shape with rounded corners, also where it steps in or out. half = half of each line's width, 0 = an empty line. */
+function behind(g, half, top, lh, py, r) {
+  for (let a = 0; a < half.length; a++) {
+    if (!half[a]) continue;
+    let b = a; while (half[b + 1]) b++;
+    const w = half.slice(a, b + 1);
+    for (let again = true; again;) { again = false; for (let i = 1; i < w.length; i++) if (w[i] !== w[i - 1] && Math.abs(w[i] - w[i - 1]) < 2 * r) { w[i] = w[i - 1] = Math.max(w[i], w[i - 1]); again = true; } }      // nearly as wide: no tiny steps
+    const side = [[w[0], top + a * lh - py]];
+    for (let i = 1; i < w.length; i++) if (w[i] !== w[i - 1]) { const y = top + (a + i) * lh + (w[i - 1] > w[i] ? py : -py); side.push([w[i - 1], y], [w[i], y]); }
+    side.push([w[w.length - 1], top + (b + 1) * lh + py]);
+    const P = [...side.map(([x, y]) => [W / 2 + x, y]), ...side.reverse().map(([x, y]) => [W / 2 - x, y])];
+    g.beginPath(); g.moveTo(W / 2, P[0][1]); P.forEach((p, i) => g.arcTo(...p, ...(P[i + 1] || [W / 2, P[0][1]]), r)); g.closePath(); g.fill();
+    a = b;
+  }
+}
 function drawText(g, x) {
   let F = sizeOf(x); const font = () => { g.font = `${F}px "TT Text", Poppins, sans-serif`; }; font();
   const longest = Math.max(...x.text.split(/\s+/).map(w => g.measureText(w).width)); if (longest > .92 * W) { F *= .92 * W / longest; font(); }      // one long word never runs off the sides
   g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
   const L = textLines(g, x.text), lh = 1.18 * F, top = x.y * H - L.length * lh / 2; if (!L.length) return null;
   const bw = Math.max(...L.map(l => g.measureText(l.trim()).width)), px = .32 * F, py = .13 * F, box = [W / 2 - bw / 2 - px, top - py, bw + 2 * px, L.length * lh + 2 * py];
-  if (x.style !== 'outline') { g.fillStyle = x.style === 'black' ? '#000' : '#fff'; g.beginPath(); g.roundRect(...box, .2 * F); g.fill(); }
+  if (x.style !== 'outline') { g.fillStyle = x.style === 'black' ? '#000' : '#fff'; behind(g, L.map(l => l.trim() ? g.measureText(l.trim()).width / 2 + px : 0), top, lh, py, .2 * F); }
   L.forEach((l, i) => {
     const y = top + i * lh + lh / 2 + .71 * F / 2;
     if (x.style === 'outline') { g.strokeStyle = '#000'; g.lineWidth = .2 * F; g.strokeText(l.trim(), W / 2, y); }
