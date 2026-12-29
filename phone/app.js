@@ -970,8 +970,9 @@ function unlock() {
 $('gate').onsubmit = async e => {
   e.preventDefault();
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode($('pw').value.trim().toUpperCase()));
-  if ([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') !== PASS) { $('gateBad').textContent = "That's not it. Check the password and try again."; return; }
+  if ([...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('') !== PASS) { $('gate').querySelector('.go').textContent = 'Open my editor'; $('gateBad').textContent = "That's not it. Check the password and try again."; return; }
   try { localStorage.setItem(KEY, PASS); } catch {}
   $('pw').blur(); unlock();
 };
 try { if (localStorage.getItem(KEY) === PASS) unlock(); } catch {}
+if ($('gate').early) $('gate').requestSubmit();      // the button was tapped before all of this had loaded
