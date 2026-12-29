@@ -60,7 +60,7 @@ async function loadMedia(file, id = newId()) {
   return id;
 }
 const longest = p => media.get(p.id)?.dur ?? 3;             // how long a pop-up stays up at first
-const popUp = (id, more) => ({ id, s: 0, d: Math.min(MAX_POP, longest({ id })), x: .75, y: .22, ...more });
+const popUp = (id, more) => ({ id, s: 0, d: Math.min(MAX_POP, longest({ id })), x: .75, y: .22, ...usualOf(mySpots()), ...more });
 
 /* ---------- the first screen: videos, pop-ups, go ---------- */
 let takes = [], extras = [];                                // [{ id, file, thumb, dur }] and [{ id, hint }]
@@ -345,18 +345,28 @@ function lookAtPops() {
   worker.postMessage({ type: 'look', id: job, pictures, lines: L });
 }
 
-/** Puts each one where the person points, or else where it doesn't cover their face. */
+/** Where this person puts their pictures: the last few they moved themselves, kept on this device. */
+const SPOTS = 'tte-spots', mySpots = () => { try { return JSON.parse(localStorage.getItem(SPOTS)) || []; } catch { return []; } };
+function keepSpot(p) { if (!isPic(p) || (picBox(p)[2] / W) * (picBox(p)[3] / H) > .5) return; try { localStorage.setItem(SPOTS, JSON.stringify([...mySpots().filter(s => s.id !== p.id), { id: p.id, x: p.x, y: p.y }].slice(-5))); } catch {} }
+/** The middle one of them, so one odd spot doesn't count. */
+const usualOf = l => { if (!l.length) return null; const mid = k => l.map(s => s[k]).sort((a, b) => a - b)[l.length >> 1]; return { x: mid('x'), y: mid('y') }; };
+
+/** Puts each one where the person points, or else in their usual spot, but never over their face. */
 async function spotPops() {
-  const v = V;
+  const v = V, aimed = [], left = [], calm = [];
   try {
     const { findSpot } = await import('./spot.js');
+    if (pics.some(p => p.auto)) for await (const f of framesAt(Array.from({ length: 8 }, (_, i) => C.toSrc(K, len * (i + .5) / 8)), { width: 270, height: 480, poolSize: 2 })) if (f) calm.push(copyOf(f.canvas, 270, 480));
     for (const p of pics.filter(p => p.auto)) {
-      const [a] = span(p), [, , w, h] = picBox(p), when = [...Array.from({ length: 13 }, (_, i) => a - .9 + i * .125), a + 1.2, a + 2].filter(t => t >= 0 && t < len).map(t => C.toSrc(K, t)), frames = [];
+      const [a] = span(p), [, , w, h] = picBox(p), when = [...Array.from({ length: 20 }, (_, i) => a - .9 + i * .15)].filter(t => t >= 0 && t < len).map(t => C.toSrc(K, t)), frames = [];
       for await (const f of framesAt(when, { width: 270, height: 480, poolSize: 2 })) if (f) frames.push(copyOf(f.canvas, 270, 480));
-      const { x, y } = await findSpot(frames, w / W, h / H);
+      const { x, y, pointed } = await findSpot(frames, w / W, h / H, usualOf(mySpots()), calm);
       if (V !== v) return;
+      if (pointed) aimed.push({ x, y }); else left.push([p, frames, w / W, h / H]);
       if (p.auto) whenFree(() => { p.x = x; p.y = y; });
     }
+    // they pointed for some but not for others, and never moved one: the others go to that spot too
+    if (aimed.length && !mySpots().length) for (const [p, frames, w, h] of left) { const { x, y } = await findSpot(frames, w, h, usualOf(aimed), calm); if (V !== v) return; if (p.auto) whenFree(() => { p.x = x; p.y = y; }); }
   } catch (e) { console.warn(e); }
   if (V !== v) return;
   placing = false; status(); if (!player && !making) still(); drawPanel(); autosave();
@@ -782,6 +792,7 @@ const clamp = v => Math.min(.98, Math.max(.02, v));
 view.onpointerup = e => {
   fingers.delete(e.pointerId); if (drag?.pinch && fingers.size) return;
   const d = drag; drag = null; if (d?.item === caps) { if (d.moved) { if (!player) redraw(); return; } d.item = null; }      // a tap on a caption still plays
+  if (d?.moved && d.item && !d.knob) keepSpot(d.item);
   if (!d || (d.moved && d.item)) return;
   const b = $('play').getBoundingClientRect(), onPlay = !player && !selItem && Math.hypot(d.cx - (b.left + b.right) / 2, d.cy - (b.top + b.bottom) / 2) < b.width / 2 + 6;      // the play button plays, whatever lies under it
   if (d.item && selItem !== d.item && !onPlay) { selItem = d.item; selClip = null; panel(isPic(d.item) ? 'pics' : 'texts'); picked(); redraw(); }

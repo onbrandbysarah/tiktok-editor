@@ -5,7 +5,7 @@ import * as C from '../cuts.js';
 import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
-import { bestSpot } from '../spot.js';
+import { bestSpot, gestures } from '../spot.js';
 import { sayAgain, verdict, twice, endings } from '../again.js';
 import { box, part, turn, pullCrop } from '../frame.js';
 
@@ -235,4 +235,27 @@ test('how sure the small language model is that a line ends counts full stops an
   const ort = { Tensor: class { constructor(type, data, dims) { Object.assign(this, { data, dims }); } } }, net = { run: async ({ input_ids: x }) => { asked = [...x.data].map(Number); const V = pieces.length, data = new Float32Array(x.data.length * V).fill(-50), at = asked.indexOf(4) * V; data[at + 5] = data[at + 6] = data[at + 8] = data[at + 9] = 1; return { logits: { data, dims: [1, x.data.length, V] } }; } };
   const [p] = await endings(ort, net, pieces)([['hi there', 'hi']]);
   assert.deepEqual(asked, [2, 7, 8, 9, 4, 7, 5, 3]); assert.ok(Math.abs(p - .5) < 1e-6);
+});
+
+test('any word said again right away is cut, unless people say it twice on purpose', () => {
+  const kept = s => C.findMistakes(say(s)).filter(w => !w.off).map(w => w.w).join(' ');
+  assert.equal(kept('We help you grow your business business, business in a month.'), 'We help you grow your business in a month.');
+  assert.equal(kept('I sell on on Canva Canva Canva today.'), 'I sell on Canva today.');
+  for (const s of ['This is really really good.', 'I love it. It works for me.', 'In the next twenty twenty six.', 'Bye bye now.']) assert.equal(kept(s), s);
+});
+
+test('with music behind the voice, the space after a word that was written down too long is still cut', () => {
+  const n = 6 * RATE, x = new Float32Array(n), talk = t => t > .5 && t < 1.4 || t > 3.4 && t < 4.3;
+  for (let i = 0; i < n; i++) x[i] = (talk(i / RATE) ? .3 : .09) * Math.sin(i * .3) * (1 + .3 * Math.sin(i * .01));
+  const w = (w, s, e) => ({ w, s, e }), words = [w('Grab', .5, .9), w('phone.', .9, 2.4), { ...w('Then', 3.4, 3.8), hush: [2.65, 3.25] }, w('film.', 3.8, 4.3)];
+  const cuts = C.allCuts(C.envelope(x, RATE), words, 6);
+  assert.ok(cuts.some(([s, e]) => s < 1.7 && s > 1.4 && e > 3.2 && e < 3.4), JSON.stringify(cuts));
+});
+
+test('a hand that holds a microphone all along is not pointing, and nobody pointing means their usual spot', () => {
+  const mic = { x: .3, y: .6, dx: .93, dy: .37, holds: true }, up = { x: .1, y: .2, dx: -.2, dy: -.98 };
+  assert.deepEqual(gestures([mic, mic, up], Array(6).fill(mic), 8), [up]);
+  assert.deepEqual(gestures([mic, mic], [], 8), [mic, mic]);                                              // held like that only here: a real gesture
+  const at = bestSpot({ w: .4, h: .2, faces: [[.1, .3, .35, .2]], usual: { x: .25, y: .14 } }); assert.ok(at.x < .35 && at.y < .2);
+  const face = bestSpot({ w: .4, h: .2, faces: [[.1, .05, .35, .2]], usual: { x: .25, y: .14 } }); assert.ok(face.y > .3 || face.x > .6);      // still never over the face
 });
