@@ -562,7 +562,7 @@ function strip() {
       return block('clip' + (selClip && Math.abs(selClip.s - c.s) < .02 ? ' sel' : ''), c, c.o, w, RULER, CLIP_H, ...tiles);
     }),
     ...[...texts, ...pics].map(x => { const [a, b] = span(x); return block((isPic(x) ? 'pic' : 'txt') + (selItem === x ? ' sel' : ''), x, a, b - a, under + x.lane * (ROW_H + 6), ROW_H, isPic(x) ? media.get(x.id).vid ? 'Video' : 'Picture' : x.text.trim() || 'Text'); }));
-  follow();
+  tidyRows(); follow();
 }
 function follow() {
   $('time').textContent = `${Math.floor(at / 60)}:${(at % 60).toFixed(1).padStart(4, '0')} / ${clock(len)}`;
@@ -715,7 +715,15 @@ document.querySelectorAll('#tools button').forEach(b => b.onclick = () => panel(
 $('pclose').onclick = () => { selItem = null; panel(null); picked(); redraw(); };
 /** Refresh everything that shows what's picked. */
 function picked() { [...tlin.children].forEach(b => b.classList.toggle('sel', b.item === selItem && !!selItem || !!selClip && b.classList.contains('clip') && Math.abs(b.item.s - selClip.s) < .02)); drawPanel(); }
-function drawPanel() { wbar(); ({ words: drawWords, pics: drawPics, texts: drawTexts, caps: drawCaps })[openPanel]?.(); }
+/** On a phone the open panel needs the room, so the strip only keeps the rows that matter to it. Moves the bars, never remakes them: a finger may be on one. */
+function tidyRows() {
+  const text = !wide.matches && openPanel === 'texts' && !!selItem && !isPic(selItem); $('edit').classList.toggle('typing', text);
+  const show = x => wide.matches || !openPanel || x === selItem || !selItem && (openPanel === 'pics' ? isPic(x) : openPanel === 'texts' && !isPic(x));
+  const bars = [...tlin.children].filter(b => b.item && !b.classList.contains('clip')), used = [...new Set(bars.filter(b => show(b.item)).map(b => b.item.lane))].sort((a, b) => a - b), under = RULER + CLIP_H + 6;
+  bars.forEach(b => { b.hidden = !show(b.item); b.style.top = under + Math.max(0, used.indexOf(b.item.lane)) * (ROW_H + 6) + 'px'; });
+  tlin.style.height = under + used.length * (ROW_H + 6) + 'px';
+}
+function drawPanel() { wbar(); tidyRows(); ({ words: drawWords, pics: drawPics, texts: drawTexts, caps: drawCaps })[openPanel]?.(); }
 const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time. Your pauses are still cut. Check your internet and open the video again to retry.' : 'I\'m still listening. Your words will show up here in a moment.';
 
 /** Lines that may have been said twice in other words, still waiting for a yes or no. */

@@ -104,6 +104,13 @@ nav button[aria-pressed=true]{background:var(--deep);color:#fff}
 .panel [data-panel]{display:none}.panel [data-panel].on{display:block}
 .phead{position:sticky;top:0;background:var(--bg);display:flex;align-items:center;justify-content:space-between;z-index:2}
 .phead h2{font-size:18px;font-weight:600}.phead button{color:#b8412c;margin-right:-10px;font-weight:600}
+/* writing a text on a phone: its options get the room, and nothing sits on top of them */
+.typing #tools,.typing #wx{display:none}.typing .panel{max-height:none;padding-bottom:0}.typing .stage{min-height:120px}
+.typing .wbar{background:none;color:var(--ink);padding:0}.typing .wbar span{white-space:nowrap}.typing #wall{background:var(--wash);color:var(--deep);border-radius:12px}
+@media(max-height:760px){.typing #textHint{display:none}}
+/* lots of texts and pictures: the strip scrolls up and down instead of pushing the buttons off the screen */
+@media not all and (min-width:900px) and (min-height:540px){.strip{flex:0 20 auto;min-height:122px;display:flex;flex-direction:column}#tl{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-x pan-y}.open:not(.typing) .strip{min-height:84px}}
+@media(max-height:620px){#edit{gap:6px}.stage{min-height:96px}.typing .stage{min-height:76px}.typing .size{min-height:42px}.typing .phead button,.typing .wbar button{min-height:40px;padding-block:4px}#textForm{gap:4px}}
 .open #make{display:none}
 .hint{font-size:14px;color:var(--soft);margin:4px 0 10px}
 
