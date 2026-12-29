@@ -219,6 +219,7 @@ export function allCuts(env, words, dur) {
     if (e - s < .25 && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < w.e - .05)) continue;
     cuts.push([s, e]);
   }
+  for (const w of words) for (const g of [w.hush, w.after]) if (g) cuts.push(g);      // no talking there, only music or noise (see hear.js)
   const kept = words.filter(w => !w.off);
   for (let i = -1; i < kept.length; i++) {
     const a = kept[i], b = kept[i + 1], from = a ? a.e : 0, to = b ? b.s : dur;
