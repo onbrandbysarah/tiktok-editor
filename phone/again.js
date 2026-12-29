@@ -33,6 +33,10 @@ export function pairs(words) {
 }
 const common = (a, b) => { let p = new Array(b.length + 1).fill(0); for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; } return p[b.length]; };
 
+/** "I also need the post production. I also need the editing interface to be so much simpler.": the same opening, a word or two, then the same opening again and a much longer ending. People say this on purpose too ("This is for the moms. This is for the women who..."), so it's only ever a question. */
+const opening = (A, B) => { let m = 0; while (m < A.length && m < B.length && same(A[m], B[m])) m++; return m; };
+export const startedOver = (A, B) => { const m = opening(A, B), rest = A.length - m; return m > 3 && rest > 0 && rest < 3 && B.length - m > 2 * rest + 1 && !A.some(w => NOT.test(w)); };
+
 /** 'yes' = said again, the first one can go. 'maybe' = worth asking. alike = how close in meaning they are, up to 1. */
 export function verdict([a, b], alike) {
   const A = a.t, B = b.t, big = t => t.filter(w => !LITTLE.test(w)), quit = HANGS.test(A[A.length - 1]);      // never finished. (A missing full stop says little: the listening model often leaves it out.)
@@ -41,6 +45,7 @@ export function verdict([a, b], alike) {
   if (/\?$/.test(a.text) !== /\?$/.test(b.text) || /^(yes|yeah|yep|absolutely)$/.test(B[0])) return null;    // a question and its answer
   if (!quit && alike < .82 && tail && B.slice(0, 4).some(w => same(tail, w))) return null;                       // "You need a plan. A plan tells you..."
   const step = t => t.slice(0, 4).find(w => STEP.test(w)); if (step(A) && step(B) && step(A) !== step(B)) return null;   // "The first thing... The second thing..."
+  if (!quit && startedOver(A, B)) return 'maybe';
   if (!quit && Math.max(A.length, B.length) > 2 * n + 1) return null;      // a second try is about as long as the first
   if (!quit && !(alike > .89 && n > 7) && n <= 9 && over >= .5 && Math.abs(A.length - B.length) < 3) return null;                     // "My son loves it. My daughter loves it."
   const long = Math.min(1, (n - 4) / 4);                     // very short lines are often said again on purpose
@@ -57,7 +62,8 @@ export async function sayAgain(words, mean) {
   for (let round = 0; round < 12; round++) {
     const P = pairs(W), need = [...new Set(P.flat().map(l => l.text))].filter(t => !known.has(t));
     if (need.length) (await mean(need)).forEach((v, i) => known.set(need[i], v));
-    const all = P.map(p => { const [x, y] = p.map(l => known.get(l.text)); const alike = x.reduce((s, v, i) => s + v * y[i], 0); return { p, alike, is: verdict(p, alike) }; }).filter(x => x.is).sort((a, b) => b.alike - a.alike);
+    const L = said(W), inList = ([a, b]) => { const i = L.findIndex(l => l.from === a.from), j = L.findIndex(l => l.to === b.to); return [L[i - 1], L[j + 1]].some(l => l && opening(l.t, b.t) > 2); };      // three in a row is a list
+    const all = P.map(p => { const [x, y] = p.map(l => known.get(l.text)); const alike = x.reduce((s, v, i) => s + v * y[i], 0); return { p, alike, is: verdict(p, alike) }; }).filter(x => x.is && !(x.alike < .74 && startedOver(x.p[0].t, x.p[1].t) && inList(x.p))).sort((a, b) => b.alike - a.alike);
     const sure = all.find(x => x.is === 'yes');
     if (sure) { const [a, b] = sure.p; for (let i = a.from; i < b.from; i++) W[i].off ||= 'again'; continue; }
     const taken = [];

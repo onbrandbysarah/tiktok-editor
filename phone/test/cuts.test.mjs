@@ -158,6 +158,9 @@ test('a line said again in other words: the first try goes, or it asks', async (
   assert.equal(kept(await run('My daughter loves this hook. | My son loves this hook.', hook)), 'My daughter loves this hook. My son loves this hook.');
   assert.equal(kept(await run('You need a big hook. | You do not need a big hook.', hook)), 'You need a big hook. You do not need a big hook.');
   assert.equal(kept(await run('Do you want a better hook today? | Yes you want a better hook today.', hook)), 'Do you want a better hook today? Yes you want a better hook today.');
+  const asks = async s => (await run(s, [/plan|post/, /budget|editing/, /people/])).some(w => w.ask);
+  assert.ok(await asks('I also need the post production. | I also need the editing part to be so much simpler at the end.'));        // dropped, then started over
+  assert.ok(!await asks('You need to have a plan. | You need to have a budget. | You need to have a reason for people to stay until the end.'));
   const L = [{ t: ['my', 'boss', 'was', 'surprised', 'when', 'i', 'told', 'him', 'that'], full: true, text: 'x.' }, { t: ['i', 'told', 'my', 'boss', 'and', 'he', 'was', 'shocked', 'too'], full: true, text: 'y.' }];
   assert.deepEqual([.9, .7, .5].map(x => verdict(L, x)), ['yes', 'maybe', null]);
 });
