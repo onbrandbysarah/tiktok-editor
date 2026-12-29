@@ -545,8 +545,9 @@ async function play() {
   const p = player = { from: at, q: [], times: [], t0: null, dead: false };
   $('edit').classList.add('playing');
   const step = 1 / Math.min(30, V.fps);
+  // Never get more frames ready than the pool holds: a fast phone would draw new ones over those still waiting, and the picture jumps back and forth.
   (async () => {
-    try { for await (const f of framesAt(frameTimes(p, step), { width: 540, height: 960, poolSize: 24 })) { if (p.dead) return; const t = p.times.shift(); if (f) p.q.push({ t, c: f.canvas }); if (p.q.length >= 12) p.go?.(); } }
+    try { for await (const f of framesAt(frameTimes(p, step), { width: 540, height: 960, poolSize: 24 })) { if (p.dead) return; const t = p.times.shift(); if (f) p.q.push({ t, c: f.canvas }); if (p.q.length >= 12) p.go?.(); while (p.q.length > 15 && !p.dead) await new Promise(r => setTimeout(r, 10)); } }
     catch (e) { console.error(e); }
     p.go?.();
   })();
