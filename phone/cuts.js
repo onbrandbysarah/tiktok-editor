@@ -78,6 +78,30 @@ function lcs(a, b) {
   return p[b.length];
 }
 
+/**
+ * Places where someone may have stopped and started over, but the words alone don't prove it: the next line starts out like the one before it.
+ * [{ from, to, a, b }]: from, to = the first try (places in words), a, b = both tries as text. ended() in again.js then says if the first one was dropped.
+ */
+export function restarts(W) {
+  const k = W.map((_, i) => i).filter(i => !W[i].off), t = k.map(i => norm(W[i].w)), n = k.length, gap = i => i > 0 && i < n ? W[k[i]].s - W[k[i - 1]].e : 9, out = [];
+  const full = i => i <= 0 || i >= n || /[.?!]$/.test(W[k[i - 1]].w), start = i => full(i) || /,$/.test(W[k[i - 1]].w) || gap(i) > .25, text = (a, b) => t.slice(a, b).join(' ');
+  for (let j = 1; j < n - 2; j++) {
+    if (!start(j) || full(j) && gap(j) < .3) continue;
+    let far = j - 1; while (far > 0 && j - far < 24 && !full(far) && gap(far) < .6) far--;
+    let end = j + 1; while (end < n && end - j < 24 && !full(end)) end++;
+    for (let i = far; i < j - 1; i++) {
+      if (i > far && !start(i)) continue;
+      const A = t.slice(i, j).flatMap(spell), B = t.slice(j, end).flatMap(spell); if (B.length < 3) break;
+      if (/^(and|then|but|or)$/.test(B[0]) && B[0] !== A[0] && !/^(and|then|but|or)$/.test(A[0])) continue;   // "I was tired, and I was ready to quit" goes on
+      let m = 0; while (m < A.length && same(A[m], B[m] || '')) m++;
+      const near = lcs(A, B.slice(0, A.length + 2)) / A.length, big = A.filter(w => !LIGHT.test(w)), more = big.length && lcs(big, B) / big.length;
+      if (m >= 2 && m / A.length >= .25 && !(full(j) && near < .5) || near >= .6 || m && more >= .5 && !full(j)) { out.push({ from: k[i], to: k[j], a: text(i, j), b: text(j, end), full: full(j) }); break; }
+    }
+  }
+  return out;
+}
+const LIGHT = /^(a|an|the|and|so|but|or|if|to|in|on|of|at|with|is|are|was|were|be|am|i|you|we|they|he|she|it|that|this|my|your|our|for|just|do|have|will|would|not)$/;
+
 /** Which words of a come back in b, in order: [place in a, place in b]. */
 function pairUp(a, b) {
   const L = Array.from({ length: a.length + 1 }, () => new Uint8Array(b.length + 1));
@@ -87,6 +111,14 @@ function pairUp(a, b) {
 }
 
 const OPENS = /^(i|i'm|i'll|i've|you|you're|we|we're|they|he|she|it|it's|this|these|here|here's|so|and|but|okay|if|when|the|my|your|most|do|did|are|what|how|there|there's|let|let's|today|in|one)$/, NOT = /^(no|not|never|nobody|nothing|none|without|stop)$|n't$/;
+// Words a sentence can't go on from like that: "you need to go to the, you want to...", "I'm going to, if you...". What comes next has to be a new try.
+const NEEDS = /^(a|an|the|my|your|our|their)$/, AFRESH = /^(i|i'm|i'll|i've|you|you're|you'll|we|we're|we'll|they|they're|he|she|it|it's|if|when|let|let's|so|there|there's|here's|the|a|an|my|your|this|these|and|but|what|how|make|go)$/;
+const TO = /^(to|i'm|we're|they're|you're)$/, NOTTO = /^(i|i'm|i'll|i've|we|we're|we'll|they|they're|he|she|if|let|let's|there's|here's)$/, WHO = /^(i|we|they|he|she)$/, NOTWHO = /^(i|i'm|we|we're|you|you're|they|they're|he|she|it's|if|the|my|your|let|let's|this|there's|here's)$/;
+const HANGING = /^(a|an|the|my|your|our|their|to|of|for|with|and|or|but|because|if|that|than|is|are|was|were|i|we|they|he|she|i'm|you're|we're|they're|gonna|going|can|will|would|could|should|have|has|had|about|into|from|at|as|when|while|never|not|so|very|same|much|really|just)$/, ABOUT = /^(about|for|with|of|at|from|into|is|are|was|were|be|than|never|not)$/;
+const SPELT = { "'re": 'are', "'ll": 'will', "'ve": 'have', "'d": 'would', "'m": 'am', "n't": 'not', "'s": 'is' };
+/** "you're" as "you are", to compare. */
+const spell = w => { const m = w.match(/^(.+?)('re|'ll|'ve|'d|'m|n't|'s)$/); return m ? [m[1], SPELT[m[2]]] : [w]; };
+const dangles = (a, b) => NEEDS.test(a) && AFRESH.test(b) || TO.test(a) && NOTTO.test(b) || WHO.test(a) && NOTWHO.test(b);
 const SMALL = /^(and|so|but|or|if|for|from|like|just|because|cause|then|that|the|a|an|to|in|on|of|is|are|was|you|i|we|they|it|you're|i'm|we're|they're|it's|well|okay|yeah|no)$/;
 const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
 const OOPS = /^(oops|sorry|wait|wait no|no wait|ugh|shoot|dang it|okay sorry|sorry okay|hold on)$/;
@@ -106,6 +138,10 @@ export function findMistakes(words) {
     const ends = i => i <= 0 || i >= n || /[.?!]$/.test(W[k[i - 1]].w);                 // a sentence ends just before i
     const starts = [...k.keys()].filter(i => !i || /[.?!,]$/.test(W[k[i - 1]].w) || gap(i) > .25);
 
+    // "We tried the blue one, we tried the green one, we...": the same opening three times, each one finished, is a list and not a mistake
+    const inList = (i, j) => { while (i > 0 && !starts.includes(i) && same(t[i - 1], t[j - 1])) i--, j--; const hit = x => x !== i && x !== j && x >= 0 && x < n - 1 && same(t[x], t[i]) && same(t[x + 1], t[i + 1] || ''), A = t.slice(i, j).join(' '), e = starts.find(x => x > j) ?? n;
+      return j > i + 2 && !HANGING.test(t[j - 1]) && t.slice(j, e).join(' ') !== A && t.slice(j, j + j - i).join(' ') !== A && starts.some(x => (x > j && x < j + 24 || x < i && x > i - 24) && hit(x)); };
+
     // "sorry, let me start over": out goes that, and the line it was about
     for (let a = 0; a < starts.length && !changed; a++) {
       const i = starts[a];
@@ -118,6 +154,15 @@ export function findMistakes(words) {
         } else if (OOPS.test(line) && gap(i) > .25 && gap(j) > .25) drop(i, j, 'mistake');
       }
     }
+    if (changed) continue;
+
+    // "the, the", "I, I"
+    for (let i = 0; i < n - 1 && !changed; i++) if (t[i] === t[i + 1] && /^(a|an|the|i|i'm|we|to|and|my|your|of|if|but|so)$/.test(t[i])) drop(i, i + 1);
+    if (changed) continue;
+
+    // "...is a test, this is a test": the start of the first try is lost, or one word is swapped for another
+    for (let i = 0; i < n && !changed; i++) if (ends(i)) for (let m = Math.min(12, (n - i - 1) >> 1); m >= 3 && !changed; m--)
+      if (starts.includes(i + m) && !NOT.test(t[i + m]) && t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + 1 + j]))) drop(i, starts.includes(i + m + 1) ? i + m + 1 : i + m);
     if (changed) continue;
 
     // "I want to, I want to show you": the same 2+ words twice in a row
@@ -141,7 +186,7 @@ export function findMistakes(words) {
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       const rest = t.slice(i + m, j);
-      if (m >= 3 && rest.length && rest.length <= 2 && rest.every((x, q) => SMALL.test(x) || !q && t[j + m]?.startsWith(x))) drop(i, j);
+      if (m >= (/^(and|but|so|or)$/.test(rest[0]) && !starts.includes(i) ? 5 : 3) && rest.length && rest.length <= 2 && rest.every((x, q) => SMALL.test(x) || !q && t[j + m]?.startsWith(x))) drop(i, j);
     }
     if (changed) continue;
 
@@ -149,7 +194,7 @@ export function findMistakes(words) {
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 4, i + 14) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       const rest = j - i - m, last = t[j - 1];
-      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !k.slice(i, j).some(x => /[.?!]$/.test(W[x].w)) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
+      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !/^(then|next|also|when|with|this|that|from)$/.test(last) && !inList(i, j) && !k.slice(i, j).some(x => /[.?!]$/.test(W[x].w)) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
     }
     if (changed) continue;
 
@@ -179,6 +224,31 @@ export function findMistakes(words) {
     }
     if (run) { drop(run.i, run.j); continue; }
 
+    // Stopped and started over. Where they start over is a pause or a comma (never a full stop, unless the line before it can't end there)
+    for (const j of starts) {
+      if (j < 1 || j > n - 3 || changed) continue;
+      const last = t[j - 1], cut = dangles(last, t[j]), full = ends(j) && !cut;
+      if (full) continue;
+      let i = j - 1; while (i > 0 && !ends(i) && gap(i) < .6) i--;                                       // the line so far
+      const next = [...k.keys()].find(x => x > j && ends(x)) ?? n, B = t.slice(j, next); if (B.length < 3) continue;
+      // back to where the new try picks up from: the same first words, or the same kind of opening
+      let from = -1, best = 0;
+      for (let a = j - 1; a >= Math.max(i, j - 16); a--) { let m = 0; while (a + m < j && B[m] && same(t[a + m], B[m])) m++; if (m && (a === i || starts.includes(a) || m > 1) && m >= best) { best = m; from = a; } }
+      const rest = j - from - best, stop = gap(j) > .3;
+      const A = t.slice(i, j), long = A.flatMap(spell), near = lcs(long, B.flatMap(spell).slice(0, long.length + 4)) / long.length;
+      if (!cut && stop && A.length > 1 && A.length < 18 && HANGING.test(last) && near >= .5) { drop(i, j); continue; }      // "the best way to, the easiest way to grow"
+      if (!cut && stop && from === i && ABOUT.test(last) && NOTTO.test(t[j])) { drop(i, j); continue; }
+      if (cut) {
+        if (from < 0) from = j - i <= 14 ? i : starts.filter(x => x < j && x >= i).pop() ?? -1;
+        if (from >= 0) drop(from, j);
+      } else if (from >= 0 && best >= 2 && rest <= 5) {
+        // the same opening, then something else. In a list it comes back once more, and the pieces are about as long as each other
+        const more = [...k.keys()].some(x => x > j && x < j + 24 && same(t[x], t[from]) && same(t[x + 1] || '', t[from + 1]) && starts.includes(x));
+        if (!more && HANGING.test(last)) drop(from, j);
+      }
+    }
+    if (changed) continue;
+
     // A line said again. Nearly all of the first take has to come back in the next one, so
     // "You don't have to do X. You don't have to do Y." is left alone. A take that was
     // dropped halfway (a pause, no full stop) needs a little less to count.
@@ -190,7 +260,7 @@ export function findMistakes(words) {
       const quit = !ends(j) && gap(j) > .4;
       if (ends(j) && !ends(i) && m < 6) continue;                             // "...the better you get. The better you get..."
       if (ends(j) && ends(j + m) && m > 4 && !starts.some(x => x > j && x < j + m) && !B.some(x => same(x, t[j - 1]))) continue;      // "...on day one. ...on day two."
-      if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85)) { drop(i, j); break outer; }
+      if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85) && !inList(i, j)) { drop(i, j); break outer; }
       // "I got my book bag." (a long silence) "I got my bag": filmed again, give or take a word
       const f = starts.find(x => x > j) ?? n, D = t.slice(j, f), least = Math.min(m, D.length);
       if (gap(j) > 1.5 && least >= 4 && Math.abs(m - D.length) <= 1 && same(t[i + 2], t[j + 2]) && lcs(A, D) === least) { drop(i, j); break outer; }

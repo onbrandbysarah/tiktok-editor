@@ -118,6 +118,8 @@ nav button[aria-pressed=true]{background:var(--deep);color:#fff}
 .card2{background:var(--pink);border-radius:14px;padding:12px;margin:0 0 10px;font-size:15px;line-height:1.4}
 .card2 p{margin:0 0 6px}.card2 p:first-child{font-weight:600}
 .card2 div+p{margin-top:14px}.card2 div{display:flex;gap:8px;margin-top:8px}.card2 button{flex:1;padding:10px 8px;border-radius:12px;background:#fff;color:var(--deep);font-weight:600}.card2 .go2{background:var(--deep);color:#fff}
+#cutList{background:#eef4f3;border-radius:14px;margin:0 0 12px;font-size:15px;line-height:1.4}#cutList summary{padding:12px;font-weight:600;color:var(--deep);cursor:pointer}
+#cutRows{padding:0 12px 6px}#cutRows div{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #d5e2e0}#cutRows p{flex:1;margin:0}#cutRows button{flex:none;padding:9px 12px;border-radius:12px;background:#fff;color:var(--deep);font-weight:600}
 
 #words{font-size:19px;line-height:2.05;user-select:none;-webkit-user-select:none}
 #words{touch-action:pan-y}

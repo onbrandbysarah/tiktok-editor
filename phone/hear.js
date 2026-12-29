@@ -5,6 +5,8 @@ import { tidyNumbers } from './numbers.js';
 import { pitches } from './ears.js';
 
 const mid = w => (w.s + w.e) / 2;
+// the last word before a silence is often written down as lasting all through it, so only the start of a long one counts
+const spoken = w => (w.s + Math.min(w.e, w.s + .3 + .1 * C.norm(w.w).length)) / 2;
 
 /** Bits of up to 24 s that start and end in a pause, without the long silences. */
 export function pieces(env) {
@@ -115,7 +117,7 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
 /** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
 export function mark(env, heard) {
   const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => { const x = { ...w, s: w.s + h.off, e: w.e + h.off }; for (const k of ['hush', 'after']) if (w[k]) x[k] = w[k].map(t => t + h.off); return x; }));
-  const words = said.filter(w => !bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1));      // it can hear a "that" in a bumped phone
+  const words = said.filter(w => !bumps.some(([s, e]) => spoken(w) > s - .1 && spoken(w) < e + .1));      // it can hear a "that" in a bumped phone
   return C.findMistakes(tidyNumbers(words));
 }
 /** Then exactly where to cut. pcm = all the sound. */

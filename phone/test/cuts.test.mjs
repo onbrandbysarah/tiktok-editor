@@ -6,7 +6,7 @@ import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
 import { bestSpot } from '../spot.js';
-import { sayAgain, verdict, twice } from '../again.js';
+import { sayAgain, verdict, twice, endings } from '../again.js';
 import { box, part, turn, pullCrop } from '../frame.js';
 
 const say = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 }));
@@ -208,4 +208,31 @@ test('pictures can be resized, turned and cropped, and old drafts look the same'
   turn(p); near(part(p, 1000, 500, 432, 432), [0, 0, 500, 500]); turn(p); near(part(p, 1000, 500, 432, 432), [0, 0, 500, 500]);
   turn(p); near(p.c, [0, 0, .5, 1]); assert.equal(p.r, 0);
   near(pullCrop([0, 0, 1, 1], 2, [-.25, -2]), [0, 0, .75, .08]); near(pullCrop([.2, .2, .5, .5], -1, [.9, -.9]), [.5, 0, .5, .5]);
+});
+test('the last word before a silence is kept when a faint noise follows it, so a line said twice is seen', async () => {
+  const { mark } = await import('../hear.js'), n = 5 * RATE, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const t = i / RATE; x[i] = (t < 1.2 || t > 1.7 && t < 2.6 || t > 4.2 ? .3 : t > 3.1 && t < 3.3 ? .08 : .0005) * Math.sin(i * .3) * (1 + .3 * Math.sin(i * .01)); }
+  const w = (w, s, e) => ({ w, s, e }), words = [w('This', 0, .3), w('is', .3, .5), w('a', .5, .7), w('test.', .7, 1.2), w('This', 1.7, 1.9), w('is', 1.9, 2.1), w('a', 2.1, 2.2), w('test.', 2.2, 4.2), w('Bye.', 4.3, 4.9)];
+  assert.deepEqual(mark(C.envelope(x, RATE), [{ words, off: 0 }]).filter(w => !w.off).map(w => w.w), ['This', 'is', 'a', 'test.', 'Bye.']);
+});
+
+test('a line someone stopped and started over is cut, and one they finished stays', async () => {
+  const flat = async texts => texts.map((_, i) => texts.map((_, k) => +(k === i))), kept = W => W.filter(w => !w.off).map(w => w.w).join(' ');
+  const pause = (...lines) => { let t = 0; return lines.flatMap(l => { const W = say(l).map(w => ({ ...w, s: w.s + t, e: w.e + t })); t = W.at(-1).e + .5; return W; }); };
+  const ended = open => async pairs => pairs.map(([a]) => open.test(a) ? .001 : .9);
+  const drop = pause('Hi there.', 'I always tell people that you need', 'I always tell my clients to post daily.');
+  assert.equal(kept(await sayAgain(drop, flat, ended(/you need$/))), 'Hi there. I always tell my clients to post daily.');
+  const both = pause('my daughter loves this toy', 'my son loves this toy');
+  assert.equal(kept(await sayAgain(both, flat, ended(/^$/))), 'my daughter loves this toy my son loves this toy');
+  const on = pause('I was tired', 'and I was ready to quit.');                                              // goes on, so it isn't even asked about
+  assert.deepEqual(C.restarts(on), []);
+  const far = pause("you're like of course everyone is using the internet at work and at home too", "you're using the internet.");      // a long line isn't an earlier try of a short one
+  assert.deepEqual(C.restarts(far), []);
+});
+
+test('how sure the small language model is that a line ends counts full stops and commas', async () => {
+  const pieces = [['<pad>', 0], ['<unk>', 0], ['[CLS]', 0], ['[SEP]', 0], ['[MASK]', 0], ['.', -1], [',', -1], ['▁hi', -1], ['▁the', -1], ['re', -2]]; let asked;
+  const ort = { Tensor: class { constructor(type, data, dims) { Object.assign(this, { data, dims }); } } }, net = { run: async ({ input_ids: x }) => { asked = [...x.data].map(Number); const V = pieces.length, data = new Float32Array(x.data.length * V).fill(-50), at = asked.indexOf(4) * V; data[at + 5] = data[at + 6] = data[at + 8] = data[at + 9] = 1; return { logits: { data, dims: [1, x.data.length, V] } }; } };
+  const [p] = await endings(ort, net, pieces)([['hi there', 'hi']]);
+  assert.deepEqual(asked, [2, 7, 8, 9, 4, 7, 5, 3]); assert.ok(Math.abs(p - .5) < 1e-6);
 });
