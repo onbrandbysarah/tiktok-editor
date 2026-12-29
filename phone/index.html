@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="only light">
+<meta name="theme-color" content="#004346">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Video Editor">
+<title>TikTok editor</title>
+<link rel="icon" href="icon.png?2">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<form id="gate" class="screen">
+  <img src="logo.png" alt="Online Business 'Tok" class="logo">
+  <h1>TikTok editor</h1>
+  <p class="fine">Enter the password Sarah gave you.</p>
+  <input id="pw" type="password" autocomplete="current-password" autocapitalize="characters" aria-label="Password" placeholder="Password">
+  <button class="go">Open my editor</button>
+  <p class="bad" id="gateBad" role="alert"></p>
+</form>
+
+<section id="start" class="setup" hidden>
+  <img src="logo.png" alt="Online Business 'Tok" class="logo">
+  <h1>Let's edit your TikTok</h1>
+  <button class="folder" id="drafts" hidden><span class="pile" id="draftPile" aria-hidden="true"></span><b>Drafts<small id="draftN"></small></b><i aria-hidden="true">&rsaquo;</i></button>
+  <div class="card" id="cardV">
+    <h2>Your video</h2>
+    <ul id="takes"></ul>
+    <label class="add"><input type="file" id="file" accept="video/*" multiple><span id="fileT">Add your video</span></label>
+    <p class="hint" id="takesHint"></p>
+  </div>
+  <div class="card" id="cardP">
+    <h2>Pictures and video pop-ups <small>optional</small></h2>
+    <ul id="extras"></ul>
+    <label class="add"><input type="file" id="extra" accept="image/*,video/*" multiple><span id="extraT">Add pictures or videos</span></label>
+    <p class="hint" id="extrasHint"></p>
+  </div>
+  <p class="bad" id="startBad" role="alert"></p>
+  <button id="begin" class="go" disabled>Start editing my video</button>
+  <p class="fine" id="stays">Your videos stay on your phone. Nothing gets uploaded.</p>
+  <p class="fine" id="homeTip" hidden>Want this as an app? In Safari, tap Share, then Add to Home Screen.</p>
+</section>
+
+<section id="folder" class="setup" hidden>
+  <header><button id="folderBack" class="ghost">Back</button><h1>Drafts</h1><span></span></header>
+  <ul id="draftList"></ul>
+</section>
+
+<section id="busy" class="screen" hidden>
+  <div class="ring" aria-hidden="true"></div>
+  <h1 id="busyT">Cutting your pauses</h1>
+  <div class="bar" id="busyBar" hidden><i></i></div>
+  <p class="fine" id="busyP"></p>
+  <button id="busyX" class="ghost" hidden>Stop</button>
+</section>
+
+<section id="edit" hidden>
+  <header>
+    <button id="again" class="ghost">Back</button>
+    <p id="len" aria-live="polite"></p>
+    <button id="saveDraft" class="ghost">Save draft</button>
+    <button id="undo" class="ghost" disabled>Undo</button>
+  </header>
+  <div id="note" class="note" role="status" hidden><i class="ring" aria-hidden="true"></i><span id="noteT"></span><b id="noteBar"></b></div>
+  <div class="stage">
+    <canvas id="view" width="540" height="960" aria-label="Your video. Tap to play or pause."></canvas>
+    <button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="34" height="34" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+  </div>
+  <div class="strip" id="strip">
+    <div id="tl" tabindex="0" role="slider" aria-label="Your video strip. Slide it to move through your video." aria-valuemin="0"><div id="tlin"></div></div>
+    <div class="needle" aria-hidden="true"></div>
+    <output id="time"></output>
+  </div>
+
+  <div class="panel" id="panel" hidden>
+    <div class="phead"><h2 id="ptitle"></h2><button id="pclose" class="ghost">Done</button></div>
+
+    <div data-panel="words">
+      <p class="hint" id="wordsHint"></p>
+      <div id="twice"></div>
+      <div id="words"></div>
+    </div>
+
+    <div data-panel="pics">
+      <label class="add"><input type="file" id="picFile" accept="image/*,video/*" multiple>Add a picture or video here</label>
+      <p class="hint" id="picHint"></p>
+    </div>
+
+    <div data-panel="texts">
+      <button class="add" id="addText">Add text here</button>
+      <div id="textForm" hidden>
+        <textarea id="textIn" rows="1" placeholder="Type your text" aria-label="Your text"></textarea>
+        <label class="size"><span aria-hidden="true">A</span><input type="range" id="textSize" min="28" max="130" step="1" aria-label="Size"><b aria-hidden="true">A</b></label>
+        <div class="seg" id="textStyle"></div>
+      </div>
+      <p class="hint" id="textHint"></p>
+    </div>
+
+    <div data-panel="caps">
+      <label class="switch"><input type="checkbox" id="capOn"><span>Put captions on my video</span></label>
+      <div class="seg" id="capMode"></div>
+      <label class="size" id="capSizeRow"><span aria-hidden="true">A</span><input type="range" id="capSize" min="28" max="130" step="1" aria-label="Size"><b aria-hidden="true">A</b></label>
+      <p class="hint" id="capHint"></p>
+      <div id="caps"></div>
+    </div>
+  </div>
+
+  <div class="wbar" id="wbar" hidden><span id="wbarT"></span><button id="wsplit" class="ghost">Split</button><button id="wall" class="ghost">Whole video</button><button id="wcut"></button><button id="wx" class="ghost">Done</button></div>
+
+  <nav id="tools">
+    <button data-tool="words">Words</button>
+    <button data-tool="pics">Pictures</button>
+    <button data-tool="texts">Text</button>
+    <button data-tool="caps">Captions</button>
+  </nav>
+  <button id="make" class="go">Make my final video</button>
+</section>
+
+<section id="done" class="screen" hidden>
+  <video id="out" playsinline controls></video>
+  <h1 id="doneT">Your video is ready</h1>
+  <button id="save" class="go">Save to my phone</button>
+  <p class="fine" id="doneP"></p>
+  <button id="backEdit" class="ghost">Change something</button>
+  <button id="another" class="ghost">Start a new video</button>
+</section>
+
+<script>
+  var oldPhone = 'Your phone needs an update for this to work. On iPhone: Settings, General, Software Update. Then try again.';
+  if (!window.VideoEncoder) document.getElementById('gateBad').textContent = oldPhone;
+</script>
+<script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
+<script type="module" src="app.js" onerror="document.getElementById('gateBad').textContent='This page didn\'t load all the way. Check your internet and refresh.'"></script>
+</body>
+</html>

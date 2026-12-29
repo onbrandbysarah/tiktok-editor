@@ -1,0 +1,343 @@
+// Works out what to cut. No page code in here, so it can be tested on its own (see test/).
+// Same tight style as tools/autocut.py + tools/make_edit.py: every sentence starts right after the last one.
+
+export const FILLER = /^(u+m+|u+h+m*|e+r+m+|a+h+|h+m+|m+h*m+)[,.!?]*$/i;
+const HOP = 0.01;
+const r3 = x => Math.round(x * 1000) / 1000;
+const pct = (sorted, p) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * p)))];
+
+/** Loudness every 10 ms, plus the levels that count as "voice" and "quiet" in this clip. */
+export function envelope(pcm, rate) {
+  const n = Math.floor(rate * HOP), db = new Float32Array(Math.floor(pcm.length / n));
+  for (let i = 0; i < db.length; i++) {
+    let sum = 0;
+    for (let j = i * n, e = j + n; j < e; j++) sum += pcm[j] * pcm[j];
+    db[i] = 20 * Math.log10(Math.sqrt(sum / n) + 1e-9);
+  }
+  // the room's own noise comes from the quietest 2%, so a clip with hardly any pauses doesn't get its soft words cut
+  const s = Float32Array.from(db).sort(), top = pct(s, .9);
+  return { db, dur: pcm.length / rate, quiet: Math.min(top - 9, Math.max(pct(s, .02) + 8, top - 16)), voice: top - 15 };
+}
+
+/** Several takes as one: each is measured on its own first, so a quiet take next to a loud one still gets its pauses cut. */
+export function joinEnvelopes(list) {
+  if (list.length === 1) return list[0];
+  const db = new Float32Array(list.reduce((n, e) => n + e.db.length, 0)); let o = 0, room = 0, dur = 0;
+  for (const e of list) { db.set(e.db.map(d => d - e.quiet), o); o += e.db.length; dur += e.dur; room += (e.voice - e.quiet) / list.length; }
+  return { db, dur, quiet: 0, voice: room };
+}
+
+/** Every quiet gap, as [start, end], keeping a hair of room at each side. */
+export function pauses(env, air = 0.03, mingap = 0.12) {
+  const { db, dur, quiet } = env, N = db.length, loud = Array.from(db, d => d > quiet);
+  if (!loud.includes(true)) return [];
+  // fill dips under 80 ms (inside words), then drop clicks under 70 ms
+  let last = -1;
+  for (let i = 0; i < N; i++) if (loud[i]) { if (last >= 0 && i - last > 1 && i - last <= 8) loud.fill(true, last, i); last = i; }
+  for (let i = 0; i < N;) { if (!loud[i]) { i++; continue; } let j = i; while (j < N && loud[j]) j++; if (j - i < 7) loud.fill(false, i, j); i = j; }
+  const out = [];
+  for (let i = 0; i < N;) {
+    if (loud[i]) { i++; continue; }
+    let j = i; while (j < N && !loud[j]) j++;
+    const lead = i === 0, tail = j >= N;
+    // Soft starts and endings ("h", "f", the "s" in "DMs") sit just above the room's own noise:
+    // give them back before cutting, so no word loses its first or last sound.
+    const soft = pct(Float32Array.from(db.subarray(i, j)).sort(), .2) + 6;
+    let a = i, b = j;
+    if (!lead) while (a < j && a - i < 12 && db[a] > soft) a++;
+    if (!tail) while (b > a && j - b < 12 && db[b - 1] > soft) b--;
+    const s = lead ? 0 : a * HOP + air, e = tail ? dur : b * HOP - air - .02;
+    if (e - s >= (lead || tail ? .05 : mingap - 2 * air - .02)) out.push([r3(s), r3(e)]);
+    i = j;
+  }
+  return out;
+}
+
+/** Pull word edges in to where the voice really starts and stops. */
+export function tighten(words, env) {
+  const q = t => env.db[Math.min(env.db.length - 1, Math.max(0, Math.floor(t / HOP)))] <= env.quiet;
+  return words.map(w => {
+    let { s, e } = w;
+    while (e - s > .12 && q(s)) s += HOP;
+    while (e - s > .12 && q(e - HOP)) e -= HOP;
+    return { ...w, s: r3(s), e: r3(e) };
+  });
+}
+
+export const norm = w => w.toLowerCase().replace(/[^a-z0-9']/g, '').replace(/^gonna$/, 'going').replace(/^wanna$/, 'want');   // it's heard either way
+function typos(a, b) {
+  let p = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const c = [i]; for (let j = 1; j <= b.length; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = c; }
+  return p[b.length];
+}
+// the same word, allowing for a cut-off ending or being heard slightly differently
+export const same = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a) || typos(a, b) <= (Math.min(a.length, b.length) > 7 ? 2 : 1)));
+function lcs(a, b) {
+  let p = new Array(b.length + 1).fill(0);
+  for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; }
+  return p[b.length];
+}
+
+const SMALL = /^(and|so|but|or|if|for|from|like|just|because|cause|then|that|the|a|an|to|in|on|of|is|are|was|you|i|we|they|it|you're|i'm|we're|they're|it's|well|okay|yeah|no)$/;
+const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
+const OOPS = /^(oops|sorry|wait|wait no|no wait|ugh|shoot|dang it|okay sorry|sorry okay|hold on)$/;
+
+/**
+ * Marks what to leave out: off = 'filler' | 'repeat' | 'mistake'.
+ * When a line is said more than once, the last full take stays.
+ */
+export function findMistakes(words) {
+  const W = words.map(w => ({ ...w, off: w.off || (FILLER.test(w.w) ? 'filler' : false) }));
+  for (let changed = true; changed;) {
+    changed = false;
+    // "going to" and "gonna" count as the same word, so the "to" goes along with it
+    const k = W.map((_, i) => i).filter(i => !W[i].off).filter((x, i, all) => !(i && norm(W[x].w) === 'to' && /^(going|want)$/.test(norm(W[all[i - 1]].w)))), t = k.map(i => norm(W[i].w)), n = k.length;
+    const drop = (a, b, why = 'repeat') => { for (let x = k[a]; x < (k[b] ?? W.length); x++) W[x].off ||= why; changed = true; };
+    const gap = i => i > 0 && i < n ? W[k[i]].s - W[k[i - 1]].e : 9;
+    const ends = i => i <= 0 || i >= n || /[.?!]$/.test(W[k[i - 1]].w);                 // a sentence ends just before i
+    const starts = [...k.keys()].filter(i => !i || /[.?!,]$/.test(W[k[i - 1]].w) || gap(i) > .25);
+
+    // "sorry, let me start over": out goes that, and the line it was about
+    for (let a = 0; a < starts.length && !changed; a++) {
+      const i = starts[a];
+      for (let j = i + 1; j <= Math.min(n, i + 9) && !changed; j++) {
+        if (j < n && !starts.includes(j)) continue;
+        const line = t.slice(i, j).join(' ');
+        if (REDO.test(line)) {
+          let from = a; while (from > 0 && !(from < a && (ends(starts[from]) || gap(starts[from]) > .6))) from--;
+          drop(starts[from], j, 'mistake');
+        } else if (OOPS.test(line) && gap(i) > .25 && gap(j) > .25) drop(i, j, 'mistake');
+      }
+    }
+    if (changed) continue;
+
+    // "I want to, I want to show you": the same 2+ words twice in a row
+    for (let i = 0; i < n && !changed; i++)
+      for (let m = Math.min(12, (n - i) >> 1); m >= 2 && !changed; m--)
+        if (t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + j])) && !(m < 6 && !ends(i) && k.slice(i, i + m).some(x => /[.?!]$/.test(W[x].w)))) drop(i, i + m);     // "You need a plan. A plan tells you..." stays
+    if (changed) continue;
+
+    // "and now looking back, now looking, and now looking back": a stumble between two tries
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      if (m >= 3 && i + m < j && j - i - m <= m && t.slice(i + m, j).every(x => t.slice(i, i + m).some(y => same(x, y)))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I'm just, I'm never": starting over after two words
+    for (let i = 0; i < n - 3 && !changed; i++) if (/^(i|i'm|you|you're|we|we're|they|they're|it's)$/.test(t[i]) && /^(just|like|really|was|have)$/.test(t[i + 1]) && t[i + 2] === t[i]) drop(i, i + 2);
+    if (changed) continue;
+
+    // "now looking back at that, and, now looking back at that": only a small word or a cut-off one between two tries
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      const rest = t.slice(i + m, j);
+      if (m >= 3 && rest.length && rest.length <= 2 && rest.every((x, q) => SMALL.test(x) || !q && t[j + m]?.startsWith(x))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I think when people think, I think when the average person thinks": dropped halfway, then said properly
+    for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 4, i + 14) && !changed; j++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      const rest = j - i - m, last = t[j - 1];
+      if (m >= 3 && rest > 0 && rest <= Math.min(4, m) && last.length > 3 && !k.slice(i, j).some(x => /[.?!]$/.test(W[x].w)) && t.slice(j + m, j + m + rest + 3).some(x => same(last, x))) drop(i, j);
+    }
+    if (changed) continue;
+
+    // "I'm never gonna use the internet. I'm never gonna use that. Never gonna use it.": the full one stays
+    for (let j = 4; j < n && !changed; j++) for (let i = Math.max(0, j - 12); i <= j - 4 && !changed; i++) {
+      let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
+      let e = j + m; const rest = j - i - m;
+      if (m < 3 || rest < 1 || rest > 4 || !/^(it|that|this|them)$/.test(t[e]) || t.slice(i + m, j).includes(t[e])) continue;
+      e++; const swear = /^(damn|dang|thing|crap)$/.test(t[e]); if (swear) e++;
+      if (!swear && !ends(e) && !/,$/.test(W[k[e - 1]].w)) continue;
+      let from = j; while (from > j - 2 && !ends(from)) from--;        // "...the internet. And just, I'm never..."
+      drop(ends(from) ? from : j, e);
+    }
+    if (changed) continue;
+
+    // A line said again. Nearly all of the first take has to come back in the next one, so
+    // "You don't have to do X. You don't have to do Y." is left alone. A take that was
+    // dropped halfway (a pause, no full stop) needs a little less to count.
+    outer: for (const j of starts) for (const i of starts) {
+      const m = j - i;
+      if (m < 2 || m > 400 || W[k[j]].s - W[k[i]].s > 180) continue;
+      if (!same(t[i], t[j]) || (m > 2 && !same(t[i + 1], t[j + 1]))) continue;
+      const A = t.slice(i, j), B = t.slice(j, j + Math.ceil(m * 1.25) + 1), hit = lcs(A, B) / m;
+      const quit = !ends(j) && gap(j) > .4;
+      if (ends(j) && !ends(i) && m < 6) continue;                             // "...the better you get. The better you get..."
+      if (ends(j) && ends(j + m) && m > 4 && !starts.some(x => x > j && x < j + m) && !B.some(x => same(x, t[j - 1]))) continue;      // "...on day one. ...on day two."
+      if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85)) { drop(i, j); break outer; }
+      // the other way round: a full take, then only the start of it again before moving on
+      const e = starts.find(x => x > j) ?? n, C = t.slice(j, e), c = C.length;
+      if (c >= 2 && c < m * .75 && e < n && !ends(e) && gap(e) > .4 && lcs(C, A.slice(0, c + 2)) === c) { drop(j, e); break outer; }
+    }
+  }
+  return W;
+}
+
+/** Stretches where someone is clearly talking but no words were heard (often a skipped repeat). */
+export function missed(env, words) {
+  const { db, voice } = env, taken = new Uint8Array(db.length);
+  for (const w of words) taken.fill(1, Math.max(0, Math.round((w.s - .06) / HOP)), Math.round((w.e - w.s > 1.2 ? w.s + .6 : w.e + .06) / HOP));
+  const out = [];
+  for (let i = 0; i < db.length; i++) {
+    if (taken[i] || db[i] <= voice) continue;
+    const l = out[out.length - 1], blocked = l && taken.subarray(l.b, i).includes(1);
+    if (l && !blocked && i - l.b < 35) { l.b = i + 1; l.n++; } else out.push({ a: i, b: i + 1, n: 1 });
+  }
+  return out.filter(x => x.n >= 14).map(x => [r3(x.a * HOP), r3(x.b * HOP)]);
+}
+
+/** Short, soft noises with silence on both sides: a bumped phone, a chair, a sniff. Never a word: those are louder. */
+export function bumps(env) {
+  const P = pauses(env), out = [];
+  for (let i = -1; i < P.length; i++) {
+    const s = P[i]?.[1] ?? 0, e = P[i + 1]?.[0] ?? env.dur, still = p => !p || p[1] - p[0] > .4;
+    if (e - s < .03 || e - s > .6 || !still(P[i]) || !still(P[i + 1])) continue;
+    if (Math.max(...env.db.subarray(Math.round(s / HOP), Math.round(e / HOP))) < env.voice + 9) out.push([s, e]);
+  }
+  return out;
+}
+
+/** All cuts merged into clean [start, end] pairs. words[].off are the words to leave out. */
+export function allCuts(env, words, dur) {
+  const cuts = [], P = pauses(env);
+  const loud = t => env.db[Math.floor(t / HOP)] > env.voice;
+  const real = w => w.e - w.s < 1.2;                       // a longer "word" is a timing glitch over a silence
+  // A tiny pause in the middle of a sentence is how people talk: cutting those is what makes a video choppy.
+  const beat = (s, e) => e - s < .28 && s > .001 && e < dur - .001 && !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');
+  for (const [s, e] of bumps(env)) if (!words.some(w => !w.off && w.s < e && w.e > s)) cuts.push([Math.max(0, s - .04), e + .04]);
+  for (const [s, e] of P) {
+    if (beat(s, e)) continue;
+    const mid = (s + e) / 2;
+    // a short dip can be part of a word; a real quarter second of quiet never is
+    if (e - s < .25 && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < w.e - .05)) continue;
+    cuts.push([s, e]);
+  }
+  const kept = words.filter(w => !w.off);
+  for (let i = -1; i < kept.length; i++) {
+    const a = kept[i], b = kept[i + 1], from = a ? a.e : 0, to = b ? b.s : dur;
+    const gone = words.filter(w => w.off && w.s >= from - .01 && w.e <= to + .01);
+    if (gone.length) {                                     // words taken out (a restart brings its own exact seam)
+      const s = a ? gone[0].from ?? from + .07 : 0, e = b ? gone[gone.length - 1].to ?? to - .08 : dur;
+      if (e - s > .05) cuts.push([s, e]);
+    } else if (a && b && to - from < 1.2 && real(a) && real(b)) {   // a breath between two words
+      let s = from + .03, e = to - .03;
+      while (s < e && (loud(s) || loud(s - HOP))) s += HOP;
+      s += .03;
+      while (e > s && (loud(e) || loud(e + HOP))) e -= HOP;
+      e -= .06;
+      if (e - s >= .12 && !beat(s, e)) cuts.push([s, e]);
+    }
+  }
+  return merge(cuts, dur, kept);
+}
+
+/** What the person dragged on the strip, in order: { cut: [s, e] } or { keep: [s, e] }, on top of the automatic cuts. */
+export function applyOps(cuts, ops, dur) {
+  let c = cuts.map(x => [...x]);
+  for (const op of ops) {
+    if (op.cut) c = [...c, op.cut].sort((a, b) => a[0] - b[0]).reduce((m, [s, e]) => { const l = m[m.length - 1]; if (l && s <= l[1] + .001) l[1] = Math.max(l[1], e); else m.push([s, e]); return m; }, []);
+    else { const [a, b] = op.keep; c = c.flatMap(([s, e]) => e <= a || s >= b ? [[s, e]] : [[s, a], [b, e]].filter(x => x[1] - x[0] > .02)); }
+  }
+  return c.map(([s, e]) => [r3(Math.max(0, s)), r3(Math.min(dur, e))]).filter(x => x[1] > x[0]);
+}
+/** The blocks shown on the strip: the kept pieces, plus any splits the person made. */
+export function clips(K, splits) {
+  return K.flatMap(k => {
+    const at = [k.s, ...splits.filter(x => x > k.s + .05 && x < k.e - .05).sort((a, b) => a - b), k.e];
+    return at.slice(1).map((e, i) => ({ s: at[i], e, o: k.o + at[i] - k.s }));
+  });
+}
+
+/** "Um" and "uh" are one short, flat hum. Real words change in loudness or have hissy sounds in them. */
+export function isHum(pcm, rate, s, e) {
+  if (e - s < .14 || e - s > .6) return false;
+  const n = Math.floor(rate * .02), db = [], cross = [];
+  for (let i = Math.floor((s + .02) * rate); i + n <= (e - .02) * rate; i += n) {
+    let p = 0, z = 0;
+    for (let j = i; j < i + n; j++) { p += pcm[j] ** 2; if (j > i && pcm[j] >= 0 !== pcm[j - 1] >= 0) z++; }
+    db.push(10 * Math.log10(p / n + 1e-9)); cross.push(z / n);
+  }
+  const m = db.reduce((a, b) => a + b, 0) / db.length;
+  return db.length > 4 && Math.max(...cross) < .13 && Math.sqrt(db.reduce((a, b) => a + (b - m) ** 2, 0) / db.length) < 4;
+}
+
+const MIN_CUT = .15, MIN_KEEP = .3;                        // shorter ones only make the picture jump
+export function merge(cuts, dur, kept = []) {
+  const m = [];
+  for (const [s, e] of [...cuts].sort((a, b) => a[0] - b[0])) {
+    const l = m[m.length - 1];
+    if (l && s <= l[1]) l[1] = Math.max(l[1], e); else m.push([s, e]);
+  }
+  const out = [];
+  for (const [s, e] of m) {
+    if (e - s < MIN_CUT && s > .001 && e < dur - .001) continue;
+    const l = out[out.length - 1];
+    if (l && s - l[1] < MIN_KEEP && !kept.some(w => l[1] < (w.s + w.e) / 2 && (w.s + w.e) / 2 < s)) l[1] = e;
+    else out.push([r3(s), r3(e)]);
+  }
+  return out;
+}
+
+/** The pieces that stay, each with the time it starts in the finished video. */
+export function keeps(cuts, dur) {
+  const K = []; let t = 0, o = 0;
+  for (const [s, e] of [...cuts, [dur, dur]]) { if (s - t > .001) { K.push({ s: t, e: s, o }); o += s - t; } t = e; }
+  return K;
+}
+export const total = K => K.length ? K[K.length - 1].o + K[K.length - 1].e - K[K.length - 1].s : 0;
+export function toSrc(K, o) { for (const k of K) if (o < k.o + k.e - k.s) return k.s + Math.max(0, o - k.o); return K.length ? K[K.length - 1].e : 0; }
+export function toOut(K, t) { for (const k of K) if (t < k.e) return k.o + Math.max(0, t - k.s); return total(K); }
+
+/** The finished sound: kept pieces joined with a 20 ms cross-fade so nothing clicks. */
+export function joinAudio(channels, rate, K) {
+  const XF = .02, len = Math.round(total(K) * rate), h = Math.round(XF / 2 * rate);
+  return channels.map(ch => {
+    const out = new Float32Array(len);
+    K.forEach((k, i) => {
+      const a = Math.round(k.s * rate), at = Math.round(k.o * rate), n = Math.round((k.o + k.e - k.s) * rate) - at;
+      const x0 = i ? -h : 0, x1 = n + (i < K.length - 1 ? h : 0);
+      for (let x = x0; x < x1; x++) {
+        const v = ch[a + x] || 0, p = at + x;
+        if (p < 0 || p >= len) continue;
+        let g = 1;
+        if (i && x < h) g = Math.sin((x + h) / (2 * h) * Math.PI / 2);
+        if (i < K.length - 1 && x >= n - h) g *= Math.cos((x - n + h) / (2 * h) * Math.PI / 2);
+        out[p] += v * g;
+      }
+    });
+    return out;
+  });
+}
+
+/** Captions, split by the same rules as tools/captions.py, or one word at a time. Times are in the finished video. */
+export function captionChunks(words, K, fixes = {}, one = false) {
+  const G = []; let cur = null;
+  words.forEach((w, i) => {
+    if (w.off) return;
+    if (cur) {
+      const p = words[cur[cur.length - 1]], len = cur.reduce((n, j) => n + words[j].w.length + 1, 0) + w.w.length;
+      if (one || cur.length >= 4 || len > 26 || /[.?!]$/.test(p.w) || toOut(K, w.s) - toOut(K, p.e) > .5) { G.push(cur); cur = null; }
+    }
+    (cur ||= []).push(i);
+  });
+  if (cur) G.push(cur);
+  const end = total(K);
+  return G.map((g, n) => ({
+    ids: g, key: g[0], s: toOut(K, words[g[0]].s),
+    e: Math.min(end, toOut(K, words[g[g.length - 1]].e) + .6, n + 1 < G.length ? toOut(K, words[G[n + 1][0]].s) : 1e9),
+    text: (g[0] in fixes ? fixes[g[0]] : g.map(j => words[j].w).join(' ')).replace(/[.,;:]+$/, '').trim(),
+  }));
+}
+
+/**
+ * How to make the final video: [frames a second, bits a second], best first.
+ * As sharp and smooth as what they filmed; the later ones are for a phone that can't keep up. best = bits a second of what they filmed.
+ */
+export function exportTries(fps, best, len) {
+  const fit = b => Math.round(Math.max(8e6, Math.min(b, 2.8e9 / len))), slow = fps > 31 ? fps / 2 : fps;      // a very long video gets a little less, so the phone can hold it
+  const top = fit(Math.min(32e6, Math.max(fps > 31 ? 24e6 : 16e6, (best || 0) * 1.2)));
+  return [[fps, top], [fps, fit(16e6)], [slow, fit(16e6)], [slow, fit(10e6)]].filter(([f, b], i, all) => !all.slice(0, i).some(x => x[0] === f && x[1] <= b));
+}

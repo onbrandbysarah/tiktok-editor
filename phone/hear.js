@@ -1,0 +1,100 @@
+// From sound to words with the mistakes marked. ask(sound) is the listening model (ears.js), and gives back [{ w, s, e }].
+// Runs in the background (listen.js) and in the tests.
+import * as C from './cuts.js';
+import { tidyNumbers } from './numbers.js';
+import { pitches } from './ears.js';
+
+const mid = w => (w.s + w.e) / 2;
+
+/** Bits of up to 24 s that start and end in a pause, without the long silences. */
+export function pieces(env) {
+  const P = C.pauses(env), out = []; let s = 0;
+  while (env.dur - s > 24) {
+    const p = P.filter(p => (p[0] + p[1]) / 2 > s + 8 && (p[0] + p[1]) / 2 < s + 24).sort((a, b) => (b[1] - b[0]) - (a[1] - a[0]))[0];
+    const e = p ? (p[0] + p[1]) / 2 : s + 24;
+    out.push([s, e]); s = e;
+  }
+  out.push([s, env.dur]);
+  // a long silence inside a bit splits it too: less to listen to
+  for (const [a, b] of P) if (b - a > 1) { const i = out.findIndex(x => x[0] < a && x[1] > b); if (i >= 0) out.splice(i, 1, [out[i][0], (a + b) / 2], [(a + b) / 2, out[i][1]]); }
+  return out.map(([a, b]) => {
+    const p = P.find(p => p[0] < a + .02 && p[1] > a), q = P.find(p => p[0] < b && p[1] > b - .02);
+    return [p ? Math.max(a, p[1] - .2) : a, q ? Math.max(a + .1, Math.min(b, q[0] + .25)) : b];
+  }).filter(([a, b]) => b - a > .3);
+}
+
+/**
+ * Exactly where to cut each stretch that's left out. A phrase said twice can be joined before, after or at any word inside it,
+ * so this tries them all: best is a pause on both sides, next best a spot where the two tries sound the same.
+ */
+function seams(env, odd, words, pcm) {
+  const P = C.pauses(env), at = t => Math.max(0, Math.min(env.db.length - 1, Math.round(t * 100))), same = (a, b) => a && b && !b.off && C.norm(a.w) === C.norm(b.w);
+  let ears = null; const sound = () => ears ||= pitches(pcm);       // only worked out when it's needed
+  // the pause just before a word, if there is one (the word's own time can be a little off right after a pause)
+  const rest = i => { const w = words[i], b = words[i - 1]; return w && P.filter(p => p[1] > w.s - .25 && p[0] < w.s + .1 && (!b || p[1] > b.s - .1)).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]; };
+  const alike = (a, c) => { const { data, T } = sound(); let d = 0; for (let k = -3; k <= 3; k++) for (let b = 0; b < 80; b += 2) d += (data[b * T + Math.max(0, Math.min(T - 1, a + k))] - data[b * T + Math.max(0, Math.min(T - 1, c + k))]) ** 2; return Math.sqrt(d / 280); };
+  // where a word really starts: sound right before it that no word was heard for belongs to it
+  const start = i => { const w = words[i], b = words[i - 1], o = odd.find(([s, e]) => e < w.s + .05 && e > w.s - .15 && (!b || s > b.e - .05)); return o ? o[0] : w.s; };
+  for (let i = 0; i < words.length; i++) {
+    if (!words[i].off || words[i].off === 'filler') continue;
+    let j = i; while (j < words.length && words[j].off) j++;
+    let lo = 0, hi = 0;
+    if (j < words.length) { while (i + lo > 0 && !words[i + lo - 1].off && C.norm(words[i + lo - 1].w) === C.norm(words[j + lo - 1].w)) lo--; while (hi < j - i && same(words[i + hi], words[j + hi])) hi++; }
+    let best = null;
+    for (let d = lo; d <= hi; d++) {
+      const x = i + d, y = j + d, p = rest(x), q = y < words.length ? rest(y) : [0, env.dur], ends = x > 0 && /[.?!]$/.test(words[x - 1].w);
+      if (p && q || y >= words.length) { const cost = -2 - (ends ? 1 : 0) - Math.min(.5, p ? p[1] - p[0] : 0) - Math.min(.5, q[1] - q[0]); if (!best || cost < best.cost) best = { cost, d, from: p ? p[0] : words[x].s, to: y >= words.length ? env.dur : Math.max(q[0], q[1] - .02) }; continue; }
+      if (best?.cost < -1.5) continue;
+      const sx = start(x), sy = start(y);
+      if (p || q) {                                          // a pause on one side: the other side only has to be soft
+        const w = p ? sy : sx; let t = at(w); for (let k = at(w - .12); k <= at(w + .01); k++) if (env.db[k] < env.db[t]) t = k;
+        const cost = (q ? .2 : .35) + Math.max(0, env.db[t] - env.quiet) / 15 + (!q && d === hi ? .3 : 0); if (!best || cost < best.cost) best = { cost, d, from: p ? p[0] : t / 100, to: q ? Math.max(q[0], q[1] - .02) : t / 100 };
+      }
+      for (let a = at(sx - .12); a <= at(sx + .08); a++) for (let c = at(sy - .12); c <= at(sy + .08); c++) {
+        const loud = Math.max(0, Math.max(env.db[a], env.db[c]) - env.quiet) / 15, step = Math.abs(env.db[a] - env.db[c]) / 12, cost = alike(a, c) * (.35 + .65 * Math.min(1, loud)) + loud * .6 + step * .4 + (d === hi ? .3 : d === lo ? .15 : 0);
+        if (!best || cost < best.cost) best = { cost, d, from: a / 100, to: c / 100 };
+      }
+    }
+    if (!best) { i = j; continue; }
+    // a word or three said again in one breath, with no clean place to cut: a clipped word sounds worse than leaving it
+    if (best.cost > .75 && j - i < 4 && words[i].off === 'repeat') { for (let k = i; k < j; k++) words[k].off = false; i = j; continue; }
+    for (let k = i; k < i + best.d; k++) words[k].off = false; for (let k = j; k < j + best.d; k++) words[k].off = 'repeat';
+    for (let k = j + best.d; k < j; k++) words[k].off = false; for (let k = i + best.d; k < i; k++) words[k].off = 'repeat';
+    const x = i + best.d, y = j + best.d, last = words[x - 1];
+    const half = best.d === 0 && last && /[.?!,]$/.test(last.w) && odd.find(([s, e]) => s > last.e - .1 && e < words[x].s + .1);      // half a word before it goes too
+    if (half) best.from = P.find(p => p[1] > half[0] - .2 && p[0] < half[0] + .05)?.[0] ?? half[0];
+    words[x].from = best.from; words[y - 1].to = best.cost > -1.5 ? best.to + inStep(pcm, best.from, best.to) : best.to;
+    i = Math.max(j, y);
+  }
+  return words;
+}
+/** A nudge of a few thousandths of a second, so the two sound waves line up where they join. */
+function inStep(pcm, a, c) {
+  const A = Math.round(a * 16000), B = Math.round(c * 16000), n = 240; let best = 0, top = -2;
+  for (let k = -100; k <= 100; k += 2) { let ab = 0, aa = 1e-9, bb = 1e-9; for (let i = -n; i < n; i++) { const x = pcm[A + i] || 0, y = pcm[B + k + i] || 0; ab += x * y; aa += x * x; bb += y * y; } const r = ab / Math.sqrt(aa * bb); if (r > top) { top = r; best = k; } }
+  return best / 16000;
+}
+
+/** Every word said in one take, plus the odd sounds that aren't words. */
+export async function hearTake(pcm, env, ask, step = () => {}) {
+  const parts = pieces(env), all = parts.reduce((n, [s, e]) => n + e - s, 0); let words = [], done = 0;
+  for (const [s, e] of parts) {
+    for (const w of await ask(pcm.slice(Math.floor(s * 16000), Math.floor(e * 16000)))) words.push({ w: w.w, s: s + w.s, e: Math.min(e, s + w.e) });
+    step((done += e - s) / all);
+  }
+  words = C.tighten(words, env);
+  // A flat hum it wrote nothing for is an "um", if a closer listen finds no word in it either.
+  const odd = C.missed(env, words);
+  for (const [s, e] of odd.filter(([s, e]) => C.isHum(pcm, 16000, s, e)).slice(0, 12))
+    if ((await ask(pcm.slice(Math.floor(Math.max(0, s - .15) * 16000), Math.floor((e + .15) * 16000)))).every(w => C.FILLER.test(w.w))) words.push({ w: 'um', s, e, off: 'filler' });
+  return { words: words.sort((a, b) => a.s - b.s), odd };
+}
+
+/** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
+export function mark(env, heard) {
+  const words = heard.flatMap(h => h.words.map(w => ({ ...w, s: w.s + h.off, e: w.e + h.off }))), bumps = C.bumps(env);
+  for (const w of words) if (bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1)) w.off = 'noise';                              // it can hear a "that" in a bumped phone
+  return C.findMistakes(tidyNumbers(words));
+}
+/** Then exactly where to cut. pcm = all the sound. */
+export const finish = (env, heard, pcm, words = mark(env, heard)) => seams(env, heard.flatMap(h => h.odd.map(([s, e]) => [s + h.off, e + h.off])), words, pcm);

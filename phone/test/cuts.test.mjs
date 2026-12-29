@@ -1,0 +1,166 @@
+// node --test phone/test/cuts.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../cuts.js';
+import { hearTake, finish } from '../hear.js';
+import { tidyNumbers } from '../numbers.js';
+import { openings, place } from '../place.js';
+import { bestSpot } from '../spot.js';
+import { sayAgain, verdict } from '../again.js';
+
+const say = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 }));
+const left = s => C.findMistakes(say(s)).filter(w => !w.off).map(w => w.w).join(' ');
+
+test('keeps the last take of a repeated line', () => {
+  assert.equal(left('Hey guys, welcome. Hey guys, welcome back to my page'), 'Hey guys, welcome back to my page');
+  assert.equal(left('Here is my simple plan to grow. Here is my plan. Here is my simple plan to grow this year.'), 'Here is my simple plan to grow this year.');
+  assert.equal(left('So I want to I want to show you this'), 'So I want to show you this');
+});
+test('takes out ums', () => assert.equal(left('Um, today I will uh show you'), 'today I will show you'));
+// "|" is a pause of 0.8 s
+const talk = s => { let at = 0; return s.split(' ').flatMap(w => { if (w === '|') { at += .8; return []; } const x = { w, s: at, e: at + .25 }; at += .3; return [x]; }); };
+const best = s => C.findMistakes(talk(s)).filter(w => !w.off).map(w => w.w).join(' ');
+test('finds takes that were dropped, flubbed or said slightly differently', () => {
+  assert.equal(best('If you want more clients you | If you want more clients on TikTok you need this'), 'If you want more clients on TikTok you need this');
+  assert.equal(best('Here are three ways to grow you sales | Here are three ways to grow your sales today'), 'Here are three ways to grow your sales today');
+  assert.equal(best('I help coaches sell. | My offer is for | sorry, let me start over. | My offer is for busy moms.'), 'I help coaches sell. My offer is for busy moms.');
+  assert.equal(best('This is the best way to sell on stories. | This is the best | Next, reply to every comment.'), 'This is the best way to sell on stories. Next, reply to every comment.');
+  assert.equal(best('Post every day. | oops | Then rest.'), 'Post every day. Then rest.');
+});
+test('dragged ends win over the automatic cuts', () => {
+  assert.deepEqual(C.applyOps([[1, 2], [3, 4]], [{ keep: [1.5, 2] }, { cut: [3.5, 5] }], 9), [[1, 1.5], [3, 5]]);
+  assert.deepEqual(C.applyOps([[1, 2]], [{ cut: [4, 5] }, { keep: [4, 5] }], 9), [[1, 2]]);
+  assert.equal(C.clips([{ s: 1, e: 4, o: 0 }], [2]).length, 2);
+});
+test('leaves lines alone that only start the same way', () => {
+  for (const s of ['You don\'t have to do any sales calls. You don\'t have to do any funky monkey You\'re going to make sales',
+    'The first thing is email. The second thing is email too.', 'It is very very good']) assert.equal(left(s), s);
+});
+
+// 1 s quiet, 1 s tone, 0.8 s quiet, 1 s tone, 0.5 s quiet
+const RATE = 16000, tone = t => (t >= 1 && t < 2) || (t >= 2.8 && t < 3.8);
+const pcm = Float32Array.from({ length: 4.3 * RATE }, (_, i) => (tone(i / RATE) ? .3 : .0005) * Math.sin(i * .2));
+const env = C.envelope(pcm, RATE);
+test('cuts every pause and never the voice', () => {
+  const K = C.keeps(C.allCuts(env, [], env.dur), env.dur);
+  assert.equal(K.length, 2);
+  assert.ok(K[0].s <= 1 && K[0].e >= 2 && K[1].s <= 2.8 && K[1].e >= 3.8);
+  assert.ok(C.total(K) < 2.2);
+  assert.ok(Math.abs(C.joinAudio([pcm], RATE, K)[0].length / RATE - C.total(K)) < .001);
+  assert.ok(Math.abs(C.toOut(K, C.toSrc(K, 1.5)) - 1.5) < .001);
+});
+test('a word that is put back comes back', () => {
+  const w = [{ w: 'one', s: 1, e: 2, off: 'repeat' }, { w: 'two', s: 2.8, e: 3.8, off: false }];
+  const len = () => C.total(C.keeps(C.allCuts(env, w, env.dur), env.dur));
+  const cut = len(); w[0].off = false;
+  assert.ok(cut < 1.2 && len() > 2);
+});
+test('notices talking that no words were heard for', () => {
+  assert.equal(C.missed(env, [{ w: 'one', s: 1, e: 2 }]).length, 1);
+  assert.equal(C.missed(env, [{ w: 'one', s: 1, e: 2 }, { w: 'two', s: 2.8, e: 3.8 }]).length, 0);
+});
+test('one word at a time', () => {
+  const w = [{ w: 'one', s: 1, e: 2 }, { w: 'two.', s: 2.8, e: 3.8 }], K = C.keeps(C.allCuts(env, w, env.dur), env.dur);
+  assert.deepEqual(C.captionChunks(w, K, {}, true).map(c => c.text), ['one', 'two']);
+});
+test('captions follow the cut video and use fixes', () => {
+  const w = [{ w: 'one', s: 1, e: 2 }, { w: 'two.', s: 2.8, e: 3.8 }], K = C.keeps(C.allCuts(env, w, env.dur), env.dur);
+  const c = C.captionChunks(w, K, { 0: 'One, two!' });
+  assert.equal(c.length, 1); assert.equal(c[0].text, 'One, two!'); assert.ok(c[0].s < .1);
+});
+test('a restart in the middle of a sentence, with or without a stumble', () => {
+  assert.equal(left('We did a lot and now looking back at that and now looking back at that I would not'), 'We did a lot and now looking back at that I would not');
+  assert.equal(left("And like now looking back at that and now looking back at that at the end of 2026, you're like"), "And like now looking back at that at the end of 2026, you're like");
+  assert.equal(left('You are going to make sales straight from your Inst You\'re going to make sales straight from your Instagram today'), 'You are going to make sales straight from your Instagram today');
+  assert.equal(left('Okay the first thing that you do first thing the first thing that you do is rest'), 'Okay the first thing that you do is rest');
+});
+
+test('a sentence dropped halfway, and one said again with "it" or "that"', () => {
+  assert.equal(left('And I think when people think I think when the average person thinks about it they laugh'), 'And I think when the average person thinks about it they laugh');
+  assert.equal(left("No, I'm never gonna use the internet. I'm never gonna use that damn never going to use it. And like now"), "No, I'm never gonna use the internet. And like now");
+  assert.equal(left("No, I'm just I'm never gonna use the internet. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the internet. And like now");
+  for (const s of ['You need a content plan. A content plan tells you what to post', 'He said it would never work. She said it would never work. My mom said so', 'The more you post, the better you get. The better you get, the more you sell', "Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
+});
+const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }], p);
+test('hears each bit once and cuts a repeat at the pause', async () => {
+  const asked = [], words = await hearAll(pcm, env, x => { asked.push(x.length / RATE); return 'now looking back'.split(' ').map((w, i) => ({ w, s: .2 + i * .9, e: 1.1 + i * .9 })); });
+  assert.equal(asked.length, 1);
+  const two = await hearAll(pcm, env, () => 'now looking back now looking back again'.split(' ').map((w, i) => ({ w, s: i < 3 ? .2 + i * .3 : 2 + (i - 3) * .25, e: i < 3 ? .45 + i * .3 : 2.2 + (i - 3) * .25 })));
+  assert.equal(two.filter(w => w.off).length, 3);
+  const K = C.keeps(C.allCuts(env, two, env.dur), env.dur);
+  assert.ok(K.length === 1 && K[0].s > 2.6 && K[0].s <= 2.8, JSON.stringify(K)); assert.equal(words.length, 3);
+});
+test('numbers read like captions', () => {
+  const t = s => tidyNumbers(say(s)).map(w => w.w).join(' ');
+  assert.equal(t('one hundred percent of people in the early two thousands, not twenty twenty six.'), '100% of people in the early 2000s, not 2026.');
+  assert.equal(t('I made five thousand dollars in thirty one days with one thing'), 'I made $5,000 in 31 days with one thing');
+  assert.equal(t('one, two, three'), 'one, two, three');
+});
+test('a quiet take next to a loud one still gets its pauses cut', () => {
+  const soft = C.envelope(pcm.map(x => x * .1), RATE), both = C.joinEnvelopes([env, soft]);
+  assert.ok(Math.abs(both.dur - 8.6) < .02); assert.equal(C.keeps(C.allCuts(both, [], both.dur), both.dur).length, 4);
+});
+
+const script = say('So I got a dog last year. Here is my weekly plan for you. Then I baked some bread at home. Follow me for more tips today.'), whole = [{ s: 0, e: 12, o: 0 }];
+const spots = (items, looks) => place(items.map(x => ({ max: 3, ...x })), script, whole, looks).map(x => +x.s.toFixed(1));
+test('pop-ups come up when their words are said', () => {
+  assert.deepEqual(spots([{ hint: 'baked bread' }]), [4.8]);
+  assert.deepEqual(spots([{ hint: 'my weekly plans' }, { hint: 'Baked some bread!' }]), [2.7, 4.8]);
+});
+test('pop-ups without words keep their order, go where they fit, and never overlap', () => {
+  const [a, b] = place([{ max: 3 }, { max: 8 }], script, whole, [[0, .9, .1, 0], [0, 0, .9, .1]]);
+  assert.ok(Math.abs(a.s - 2.1) < .01 && Math.abs(b.s - 4.2) < .01 && a.s + a.d <= b.s + .001);
+  const many = place(Array.from({ length: 6 }, () => ({ max: 3 })), script, whole).sort((x, y) => x.s - y.s);
+  many.forEach((x, i) => { assert.ok(x.d >= .5 && x.s + x.d <= 12.01); if (i) assert.ok(many[i - 1].s + many[i - 1].d <= x.s + .001); });
+  assert.equal(place([{ max: 3 }], [], whole).length, 1);
+});
+test('pop-ups stay off the face and go where a hand points', () => {
+  const face = [.35, .12, .35, .24], p = bestSpot({ w: .4, h: .2, faces: [face] });
+  const over = Math.max(0, Math.min(p.x + .2, .7) - Math.max(p.x - .2, .35)) * Math.max(0, Math.min(p.y + .1, .36) - Math.max(p.y - .1, .12)) / (.35 * .24);
+  assert.ok(over < .08, 'covers ' + over);
+  const left = bestSpot({ w: .4, h: .12, faces: [face], point: { x: .15, y: .25, dx: -.2, dy: -1 } }), down = bestSpot({ w: .4, h: .12, faces: [face], point: { x: .8, y: .6, dx: .2, dy: 1 } });
+  assert.ok(left.x < .3 && left.y < .2 && down.x > .7 && down.y > .65);
+});
+
+const asks = 'This is a test video. I want you to make a video of baby Mia pop up. Then I want you to make a video of Brian pop up. Make sure you cut out all my silent pauses.'.split(' ').map((w, i) => ({ w, s: i * .4, e: i * .4 + .35 }));
+const askK = [{ s: 0, e: 20, o: 0 }], when = w => +(asks.findIndex(x => x.w === w) * .4).toFixed(1);
+const ups = (items, looks) => place(items.map(x => ({ max: 4, ...x })), asks, askK, looks).map(x => +x.s.toFixed(1));
+test('a pop-up asked for out loud comes up at its name', () => {
+  const [mia, brian] = [when('baby'), when('Brian')];
+  assert.deepEqual(openings(asks, askK).filter(o => o.asked).map(o => o.text.replace(/\W+$/, '')), ['baby Mia', 'Brian']);
+  assert.deepEqual(ups([{}, {}]), [mia, brian]);
+  assert.deepEqual(ups([{ hint: 'when I say Brian' }, {}]), [brian, mia]);
+  assert.deepEqual(ups([{ hint: 'picture of Brian' }, { hint: 'Mya' }]), [brian, when('Mia')]);
+  const O = openings(asks, askK), like = k => O.map(o => o.asked && o.text.includes(k) ? .9 : .02);
+  assert.deepEqual(ups([{}, {}], [like('Brian'), like('Mia')]), [brian, mia]);
+  assert.deepEqual(ups([{}, {}], [O.map(() => .2), O.map(() => .2)]), [mia, brian]);
+});
+test('a pop-up goes on the emptier side, or by a hand held up, never over the face', () => {
+  const size = { w: .4, h: .3 }, right = [[.45, .3, .35, .2]], left = [[.15, .3, .35, .2]];
+  assert.ok(bestSpot({ ...size, faces: right }).x < .4); assert.ok(bestSpot({ ...size, faces: left }).x > .6);
+  assert.ok(bestSpot({ ...size, faces: left, hands: [[.1, .4]] }).x < .4);
+  for (const faces of [left, right]) { const s = bestSpot({ ...size, faces }), f = faces[0]; assert.ok(s.y + .15 <= f[1] + .03 || s.x + .2 <= f[0] + .03 || s.x - .2 >= f[0] + f[2] - .03); }
+});
+test('the final video is made at full quality first, in whole numbers, with gentler ones to fall back on', () => {
+  for (const [fps, best, len] of [[60, 24117797, 11], [59.7, 0, 10.55], [30, 18.3e6, 200.37], [29.97, 53e6, 700], [24, NaN, 5]]) {
+    const T = C.exportTries(fps, best, len); assert.ok(T.length && T[0][0] === fps);
+    T.forEach(([f, b], i) => { assert.ok(Number.isInteger(b) && b >= 8e6 && b <= 32e6 && f <= fps); if (i) assert.ok(b < T[i - 1][1] || f < T[i - 1][0]); });
+  }
+  assert.deepEqual(C.exportTries(60, 24117797, 11)[0], [60, 28941356]);
+});
+
+// stands in for the model: lines about the same thing point the same way
+const about = keys => async texts => texts.map(t => { const v = keys.map(k => k.test(t) ? 1 : 0).concat(.3); const n = Math.hypot(...v); return v.map(x => x / n); });
+test('a line said again in other words: the first try goes, or it asks', async () => {
+  const run = async (s, keys) => (await sayAgain(talk(s), about(keys))), kept = W => W.filter(w => !w.off).map(w => w.w).join(' ');
+  const hook = [/hook|grab/i, /story/i, /scroll/i];
+  assert.equal(kept(await run('Here is a story for you. | You want to make sure your hook is | Your hook needs to grab people right away. | Or they scroll past you today.', hook)), 'Here is a story for you. Your hook needs to grab people right away. Or they scroll past you today.');
+  assert.equal(kept(await run('My daughter loves this hook. | My son loves this hook.', hook)), 'My daughter loves this hook. My son loves this hook.');
+  assert.equal(kept(await run('You need a big hook. | You do not need a big hook.', hook)), 'You need a big hook. You do not need a big hook.');
+  assert.equal(kept(await run('Do you want a better hook today? | Yes you want a better hook today.', hook)), 'Do you want a better hook today? Yes you want a better hook today.');
+  const asks = async s => (await run(s, [/plan|post/, /budget|editing/, /people/])).some(w => w.ask);
+  assert.ok(await asks('I also need the post production. | I also need the editing part to be so much simpler at the end.'));        // dropped, then started over
+  assert.ok(!await asks('You need to have a plan. | You need to have a budget. | You need to have a reason for people to stay until the end.'));
+  const L = [{ t: ['my', 'boss', 'was', 'surprised', 'when', 'i', 'told', 'him', 'that'], full: true, text: 'x.' }, { t: ['i', 'told', 'my', 'boss', 'and', 'he', 'was', 'shocked', 'too'], full: true, text: 'y.' }];
+  assert.deepEqual([.9, .7, .5].map(x => verdict(L, x)), ['yes', 'maybe', null]);
+});
