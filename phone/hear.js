@@ -87,12 +87,24 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
   const odd = C.missed(env, words);
   for (const [s, e] of odd.filter(([s, e]) => C.isHum(pcm, 16000, s, e)).slice(0, 12))
     if ((await ask(pcm.slice(Math.floor(Math.max(0, s - .15) * 16000), Math.floor((e + .15) * 16000)))).every(w => C.FILLER.test(w.w))) words.push({ w: 'um', s, e, off: 'filler' });
-  return { words: words.sort((a, b) => a.s - b.s), odd };
+  words.sort((a, b) => a.s - b.s);
+  // Music or a noisy room hides the silences: a long stretch without a word, and a closer listen hears none either, goes too.
+  const P = C.pauses(env);
+  for (let i = 0; i <= words.length && words.length; i++) {
+    const a = words[i - 1], b = words[i], from = a ? Math.min(a.e, a.s + .9) : 0, to = b ? b.s : env.dur;      // a "word" of seconds long is one with music after it
+    if (to - from < 1 || P.reduce((n, [s, e]) => n + Math.max(0, Math.min(e, to) - Math.max(s, from)), 0) > .8 * (to - from)) continue;
+    let talk = false;
+    for (let t = from + .2; t < to - .3 && !talk; t += 20) talk = (await ask(pcm.slice(Math.floor(t * 16000), Math.floor(Math.min(to - .1, t + 20) * 16000)))).some(w => !C.FILLER.test(w.w));
+    if (talk) continue;
+    if (a) a.e = from;
+    if (b) b.hush = [a ? from + .25 : 0, to - .15]; else a.after = [from + .25, to];
+  }
+  return { words, odd };
 }
 
 /** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
 export function mark(env, heard) {
-  const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => ({ ...w, s: w.s + h.off, e: w.e + h.off })));
+  const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => { const x = { ...w, s: w.s + h.off, e: w.e + h.off }; for (const k of ['hush', 'after']) if (w[k]) x[k] = w[k].map(t => t + h.off); return x; }));
   const words = said.filter(w => !bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1));      // it can hear a "that" in a bumped phone
   return C.findMistakes(tidyNumbers(words));
 }

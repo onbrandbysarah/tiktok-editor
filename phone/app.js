@@ -242,9 +242,12 @@ const to16k = async b => (await resample(b, 16000, 1)).getChannelData(0);
 
 /* ---------- listening (in the background) ---------- */
 let worker = null, job = 0, modelReady = false, making = false, later = null, listenDone = 0, placing = false;
-// If a phone ran out of room while listening last time (the page just reloads), use the smaller model, then none.
-const CRASH = 'tte-listen-crash', crashes = (() => { try { return +localStorage.getItem(CRASH) || 0; } catch { return 0; } })();
-const crashMark = on => { try { on ? localStorage.setItem(CRASH, crashes + 1) : localStorage.setItem(CRASH, crashes); } catch {} };
+// If a phone ran out of room while listening last time (the page just reloads), use the smaller model, then none. Only for a day,
+// never on a computer, and closing or leaving the page while it listens doesn't count: a missed mistake is worse than one more try.
+const CRASH = 'tte-listen-crashes', crashes = (() => { try { const { n, at } = JSON.parse(localStorage.getItem(CRASH)); return touch && Date.now() - at < 864e5 ? n : 0; } catch { return 0; } })();
+const crashMark = on => { try { crashes || on ? localStorage.setItem(CRASH, JSON.stringify({ n: crashes + (on ? 1 : 0), at: Date.now() })) : localStorage.removeItem(CRASH); } catch {} };
+addEventListener('pagehide', () => crashMark(false));
+document.addEventListener('visibilitychange', () => { if (document.hidden) crashMark(false); else if (waits.size) crashMark(true); });
 function startWorker() {
   if (worker || crashes > 1) return;
   // The page can sit on another site than its files (see fg-page-code.txt), and a browser only starts a
@@ -285,8 +288,8 @@ const HEARING = 'I\'m still finding your mistakes. Wait for this to finish befor
 let listenNote = HEARING;
 let hearingNow = [];
 /** Waits for every take to be heard, then takes the mistakes out. */
-async function hearing(ears) {
-  const v = V, me = ++job; hearingNow = ears; status();
+async function hearing(ears, again = false) {
+  const v = V, me = ++job; heard = 'working'; hearingNow = ears; status();
   try {
     const all = await Promise.all(ears.map(x => x.said));
     if (V !== v || me !== job) return;
@@ -299,8 +302,20 @@ async function hearing(ears) {
       recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
       lookAtPops();
     });
-  } catch (e) { console.error(e); if (V === v && me === job) { heard = 'failed'; status(); drawPanel(); } }
+  } catch (e) {
+    console.error(e); if (V !== v || me !== job) return;
+    if (!again) { await new Promise(r => setTimeout(r, 3000)); if (V === v && me === job) return listenAgain(true); }      // often just the internet dropping out for a moment
+    else { heard = 'failed'; status(); drawPanel(); }
+  }
 }
+
+/** Listens again to the takes that didn't work. */
+function listenAgain(last = false) {
+  const X = V.parts.map(p => p.x);
+  for (const x of X) if (!x.said) { x.said = x.opened.then(o => listenTo(o, x)); x.said.catch(() => { x.said = null; }); }
+  hearing(X, last); drawPanel();
+}
+$('retry').onclick = () => listenAgain();
 
 /** Puts the pop-ups nobody has moved yet where they fit what's being said. */
 function placePops(looks) {
@@ -402,9 +417,10 @@ function status() {
   $('len').textContent = `${clock(V.dur)} is now ${clock(len)}`;
   const n = heard === 'yes' ? live.filter((w, i) => w.off && w.off !== 'you' && !(live[i - 1]?.off)).length : 0;
   const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + (p.x.light ? 1 : p.x.lit || 0) / V.parts.length, 0) : listenDone;
-  const smooth = heard !== 'working' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length;
-  $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'Your pauses are cut, but I couldn\'t check for mistakes. Check your internet and open the video again.'
+  const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length;
+  $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'I couldn\'t check for mistakes, so they\'re still in. Check your internet.'
     : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '') + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '');
+  $('retry').hidden = heard !== 'failed';
   $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
   $('note').hidden = !!openPanel && !busy && !wide.matches;                   // while it's still working, it stays in sight
 }
@@ -759,7 +775,7 @@ function tidyRows() {
   tlin.style.height = under + used.length * (ROW_H + 6) + 'px';
 }
 function drawPanel() { wbar(); tidyRows(); ({ words: drawWords, pics: drawPics, texts: drawTexts, caps: drawCaps })[openPanel]?.(); }
-const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time. Your pauses are still cut. Check your internet and open the video again to retry.' : 'I\'m still listening. Your words will show up here in a moment.';
+const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time. Your pauses are still cut. Check your internet, then tap Try again.' : 'I\'m still listening. Your words will show up here in a moment.';
 
 /** Lines that may have been said twice in other words, still waiting for a yes or no. */
 const unsure = () => heard !== 'yes' ? [] : words.flatMap((w, i) => w.ask && !live[i].off && live.slice(w.ask[0] + 1, w.ask[1] + 1).some(x => !x.off) ? [i] : []);
@@ -899,7 +915,11 @@ let cancel = false;
 $('busyX').onclick = () => { cancel = true; };
 $('make').onclick = async () => {
   stop(); selItem = selClip = null; picked(); cancel = false;
-  if ((heard === 'working' || placing) && !await ask(placing ? 'I\'m still placing your pop-ups. Make your video now anyway?' : 'I\'m still finding your mistakes. Make your video now with just the pauses cut?', [['yes', 'Make it now'], ['', 'Wait for it']])) return;
+  if ((heard === 'working' || placing) && await ask(placing ? 'I\'m still placing your pop-ups. Give it a few more seconds?' : 'I\'m still finding your mistakes. If you make your video now, any repeated lines will still be in it.', [['', 'Wait for it'], ['yes', 'Make it now anyway']]) !== 'yes') return;
+  if (heard === 'failed') {
+    const a = await ask('I couldn\'t check this video for mistakes, so any repeated lines are still in it.', [['again', 'Check it again'], ['make', 'Make it anyway']]);
+    if (a !== 'make') { if (a) listenAgain(); return; }
+  }
   making = true;
   if (worker && !waits.size && !placing) { worker.terminate(); worker = null; modelReady = false; }      // gives the phone its memory back
   busy('Making your video', 'Keep this page open until it\'s done.', true);

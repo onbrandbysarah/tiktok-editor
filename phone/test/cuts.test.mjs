@@ -176,3 +176,10 @@ test('a faint noise in a long silence goes, also when it was taken for words, an
 test('the final video is as smooth as what was filmed, also when the phone switched halfway', () => {
   assert.deepEqual([24, 29.98, 60, 40, 31.2, 59, 20].map(C.smoothness), [24, 30, 60, 60, 30, 60, 20]);
 });
+test('a long stretch with only music in it goes, one with talking in it stays', async () => {
+  // music as loud as a soft voice, all the way through; talking in seconds 0-2 and 6-8
+  const n = 9 * RATE, x = Float32Array.from({ length: n }, (_, i) => { const t = i / RATE; return (t < 2 || t >= 6 && t < 8 ? .3 : .12) * Math.sin(i * .2) * (.8 + .2 * Math.sin(i * .001)); }), e = C.envelope(x, RATE);
+  const ask = more => async pcm => pcm.length > 8 * RATE ? [{ w: 'Hello', s: .1, e: 1.9 }, { w: 'again.', s: 6.1, e: 7.9 }] : more;
+  const len = async more => { const w = await hearAll(x, e, ask(more)); return C.total(C.keeps(C.allCuts(e, w, e.dur), e.dur)); };
+  assert.ok(await len([]) < 6); assert.ok(await len([{ w: 'wait', s: 1, e: 1.4 }]) > 8);
+});

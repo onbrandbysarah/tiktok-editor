@@ -95,7 +95,8 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .note.wait{background:#c23f2a;color:#fff;font-size:16px;font-weight:600;padding:14px 16px 18px;justify-content:flex-start}
 .note.wait .ring,.note.wait b{display:block}
 .note.ok{background:var(--deep);color:#fff}
-.note.bad{background:var(--pink);color:#7d2415}
+.note.bad{background:#c23f2a;color:#fff;font-size:15px;font-weight:600}
+.note button{flex:none;border:0;border-radius:12px;padding:12px 16px;min-height:44px;background:#fff;color:#7d2415;font:inherit;font-weight:700;cursor:pointer}
 nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:none}
 nav button{border-radius:14px;background:var(--wash);color:var(--deep);padding:8px 2px;font-size:15px;min-height:50px}
 nav button[aria-pressed=true]{background:var(--deep);color:#fff}
