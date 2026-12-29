@@ -122,7 +122,7 @@ $('begin').onclick = () => open(takes.map(t => t.file), extras.map(x => ({ ...x 
 /* ---------- open the videos ---------- */
 const prepped = new Map();                                  // file -> { opened, said }: a video starts getting ready as soon as it's picked
 let prepLine = Promise.resolve();                           // one at a time, to go easy on the phone
-function prep(file, hear = true) {
+function prep(file, hear = true, small = null) {              // small = its light copy, from a draft
   let x = prepped.get(file);
   if (!x) {
     prepped.set(file, x = {});
@@ -131,6 +131,7 @@ function prep(file, hear = true) {
       const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(), getSound(input)]);
       const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
       const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
+      if (small) try { x.light = await lightFrom(small); x.small = small; x.kept = true; } catch (e) { console.warn(e); }
       return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000), rate: stats.averageBitrate || 0 };
     });
     x.opened.then(o => { x.o = o; lightUp(); }, () => {});
@@ -148,9 +149,14 @@ async function lightUp() {
     for (let x; !making && !document.hidden && (x = [...prepped.values()].find(x => x.o && unlit(x)));) {
       x.tries = (x.tries || 0) + 1;
       try { x.light = await makeLight(x); } catch (e) { if (making || document.hidden) x.tries--; else if (e.message !== 'stopped') console.warn(e); }
-      if (V) { status(); if (x.light && !player && !making) still(peek ?? undefined); }
+      if (V) { status(); if (x.light) autosave(); if (x.light && !player && !making) still(peek ?? undefined); }
     }
   } finally { lighting = false; }
+}
+async function lightFrom(data) {
+  const track = await new M.Input({ source: data instanceof Blob ? new M.BlobSource(data) : new M.BufferSource(data), formats: M.ALL_FORMATS }).getPrimaryVideoTrack();
+  if (!track) throw new Error('novideo');
+  return { track, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) };
 }
 async function makeLight(x) {
   const { track, first, dur } = x.o, FPS = Math.min(30, x.o.fps), n = Math.max(1, Math.floor(dur * FPS)), c = el('canvas', { width: 540, height: 960 }), g = c.getContext('2d', { alpha: false });
@@ -167,32 +173,33 @@ async function makeLight(x) {
       if (V && heard !== 'working' && i % 15 === 0) status();
     }
     pic.close(); await out.finalize();
-    const small = await new M.Input({ source: new M.BufferSource(out.target.buffer), formats: M.ALL_FORMATS }).getPrimaryVideoTrack();
-    return { track: small, still: new M.CanvasSink(small, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) };
+    x.small = new Blob([out.target.buffer], { type: 'video/mp4' });
+    return await lightFrom(out.target.buffer);
   } finally { if (out.state !== 'finalized') out.cancel().catch(() => {}); c.width = c.height = 0; }
 }
-async function open(files, pops = [], saved = null) {
+async function open(files, pops = [], saved = null, smalls = []) {
   $('startBad').textContent = '';
   const many = files.length > 1;
-  busy('Cutting your pauses', 'This takes a few seconds.');
+  if (saved) busy('Opening your draft', 'All your changes are still here.'); else busy('Cutting your pauses', 'This takes a few seconds.');
   try {
     if (!window.VideoDecoder || !window.VideoEncoder) throw new Error('old');
     const parts = [], sounds = [], envs = [], ears = []; let off = 0, fps = 15, best = 0;
     for (const [i, file] of files.entries()) {
       if (many) $('busyP').textContent = `Opening take ${i + 1} of ${files.length}.`;
-      const x = prep(file, !saved?.state.heard), o = await x.opened, { track, first, dur, mono } = o;
+      const x = prep(file, !saved?.state.heard, smalls[i]), o = await x.opened, { track, first, dur, mono } = o;
       fps = Math.max(fps, o.fps); best = Math.max(best, o.rate); envs.push(o.env); sounds.push(o); ears.push(x);
       parts.push({ x, track, off, dur, first, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) }); off = Math.round((off + dur) * 100) / 100;
     }
     fps = C.smoothness(fps);
     const chs = Math.max(...sounds.map(s => s.ch.length)), RATE = 48000;
     const ch = Array.from({ length: chs }, (_, c) => { const all = new Float32Array(Math.round(off * RATE)); sounds.forEach((s, i) => all.set((s.ch[c] || s.ch[0]).subarray(0, Math.round(s.dur * RATE)), Math.round(parts[i].off * RATE))); return all; });
-    V = { parts, files, dur: off, fps, best, rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [] };
+    V = { parts, files, dur: off, fps, best, rate: RATE, ch, env: C.joinEnvelopes(envs), joins: parts.slice(1).map(p => p.off), thumbs: [], back: !!saved?.state.heard };
     V.env.dur = off;
     words = []; pics = []; texts = []; caps = newCaps(); ops = []; splits = [...V.joins]; history = []; at = 0; selWord = selItem = selClip = null; openPanel = null; heard = 'working'; placing = false; draft = null;
     if (saved) { ({ words, pics, texts, caps, ops, splits } = saved.state); draft = saved.id; heard = saved.state.heard ? 'yes' : 'working'; }
     recut();
     if (!saved) { pics = pops.map(x => popUp(x.id, { hint: x.hint.trim(), auto: true })); placePops(); }
+    if (saved) at = Math.min(saved.state.at || 0, len);
     show('edit'); strip(); panel(null); undoBtn(); draftBtn(); await still();
     if (heard === 'working') hearing(ears);
     makeThumbs(V);
@@ -357,7 +364,7 @@ async function spotPops() {
 /* ---------- drafts ---------- */
 let draft = null, saving = false, saveSoon = 0;
 const draftBtn = (t = 'Save draft') => { $('saveDraft').textContent = t; };
-const stateNow = () => ({ words, pics, texts, caps, ops, splits, heard: heard === 'yes' });
+const stateNow = () => ({ words, pics, texts, caps, ops, splits, at, heard: heard === 'yes' });
 async function saveDraft() {
   if (!V || saving) return false;
   saving = true; clearTimeout(saveSoon); const id = draft || newId(); draftBtn('Saving...');
@@ -368,6 +375,7 @@ async function saveDraft() {
       for (const [k, m] of media) if (pics.some(p => p.id === k)) files[k] = m.file;
       await Drafts.saveFiles(id, files);
     }
+    for (const [i, { x }] of V.parts.entries()) if (x.small && x.kept !== id) try { if (x.kept !== true) await Drafts.saveFiles(id, { ['light' + i]: x.small }); x.kept = id; } catch (e) { console.warn(e); }      // the light copy too, so it opens ready to watch
     const said = live.filter(w => !w.off).slice(0, 7).map(w => w.w).join(' ');
     await Drafts.save({ id, when: Date.now(), takes: V.files.length, len, said, thumb: lastFrame ? copyOf(lastFrame, 180, 320).toDataURL('image/jpeg', .75) : V.thumbs[0] || '', state: JSON.parse(JSON.stringify(stateNow())) });
     draft = id; saving = false; draftBtn('Saved ✓'); setTimeout(() => { if (!saving) draftBtn(); }, 1800);
@@ -397,11 +405,11 @@ async function drawDrafts() {
 $('drafts').onclick = () => { show('folder'); scrollTo(0, 0); };
 $('folderBack').onclick = () => show('start');
 async function openDraft(d) {
-  busy('Opening your draft', '');
+  busy('Opening your draft', 'All your changes are still here.');
   try {
-    const files = []; for (let i = 0; i < d.takes; i++) files.push(await Drafts.file(d.id, 'take' + i));
+    const files = [], smalls = []; for (let i = 0; i < d.takes; i++) { files.push(await Drafts.file(d.id, 'take' + i)); smalls.push(await Drafts.file(d.id, 'light' + i).catch(() => null)); }
     for (const p of d.state.pics) if (!media.has(p.id)) await loadMedia(await Drafts.file(d.id, p.id), p.id);
-    await open(files, [], d);
+    await open(files, [], d, smalls);
   } catch (e) { show('start'); oops(e); }
 }
 
@@ -422,6 +430,7 @@ function status() {
   const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + (p.x.light ? 1 : p.x.lit || 0) / V.parts.length, 0) : listenDone;
   const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'I couldn\'t check for mistakes, so they\'re still in. Check your internet.'
+    : V.back ? 'Here\'s your draft, right where you left off.' + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '')
     : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: ${unsure().some(i => words[i].ask[2]) ? 'you covered something twice, so pick which one to keep.' : `you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.`}` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '') + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '');
   $('retry').hidden = heard !== 'failed';
   $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
@@ -554,11 +563,12 @@ async function* frameTimes(p, step) {
     p.times.push(t); yield C.toSrc(K, t + step / 2);
   }
 }
-async function play() {
+async function play(again = false) {
   if (player || !len) return;
   try { navigator.audioSession && (navigator.audioSession.type = 'playback'); } catch {}   // so it's heard with the ringer off
+  if (AC && AC.state !== 'running') { AC.close().catch(() => {}); AC = null; }      // an iPhone can put its sound to sleep for good: start a new one
   AC ||= new (window.AudioContext || window.webkitAudioContext)();
-  AC.resume();
+  AC.resume().catch(() => {});
   if (at > len - .1) at = 0;
   selItem = selClip = null; picked(); peek = null;
   const p = player = { from: at, q: [], times: [], t0: null, dead: false };
@@ -574,6 +584,8 @@ async function play() {
   if (p.dead) return;
   p.node = AC.createBufferSource(); p.node.buffer = sound(); p.node.connect(AC.destination);
   p.t0 = AC.currentTime + .03 - p.from; p.node.start(AC.currentTime + .03, p.from);
+  const was = AC.currentTime, ac = AC;
+  setTimeout(() => { if (p.dead || ac.currentTime > was) return; stop(); ac.close().catch(() => {}); if (AC === ac) AC = null; if (!again) play(true); }, 900);      // the sound never started: once more from scratch
   const tick = () => {
     if (p.dead) return;
     at = Math.max(p.from, AC.currentTime - p.t0);
@@ -724,6 +736,7 @@ const fingers = new Map();
 /** Resizes a picture around its middle. */
 const resize = (p, z) => { p.z = Math.min(1, Math.max(.12, z)); };
 view.onpointerdown = e => {
+  if (e.isPrimary) fingers.clear();
   fingers.set(e.pointerId, spot(e));
   if (fingers.size > 1) {                                    // two fingers: pinch the picked picture
     const p = drag?.item !== caps && isPic(drag?.item) ? drag.item : isPic(selItem) && !player ? selItem : null, [a, b] = [...fingers.values()];
@@ -731,10 +744,10 @@ view.onpointerdown = e => {
     return;
   }
   const [x, y] = spot(e), inb = (b, m = 20) => b && x >= b[0] - m && x <= b[0] + b[2] + m && y >= b[1] - m && y <= b[1] + b[3] + m;
-  drag = { x, y, moved: false, item: null };
+  drag = { x, y, cx: e.clientX, cy: e.clientY, moved: false, item: null };
   if (!player && isPic(selItem) && isUp(selItem, at)) {
     const b = picBox(selItem), [kx, ky] = knobAt(b);
-    if (Math.hypot(x - kx, y - ky) < 75) { drag = { x, y, moved: false, item: selItem, knob: [b[0], b[1], b[2], Math.hypot(b[2], b[3])] }; try { view.setPointerCapture(e.pointerId); } catch {} return; }
+    if (Math.hypot(x - kx, y - ky) < 75) { drag = { x, y, cx: e.clientX, cy: e.clientY, moved: false, item: selItem, knob: [b[0], b[1], b[2], Math.hypot(b[2], b[3])] }; try { view.setPointerCapture(e.pointerId); } catch {} return; }
   }
   if (!player) {
     vctx.setTransform(.5, 0, 0, .5, 0, 0);
@@ -754,20 +767,23 @@ view.onpointermove = e => {
   if (!drag) return; const [x, y] = spot(e);
   if (drag.pinch) { const [a, b] = [...fingers.values()]; if (b) { resize(drag.item, drag.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch); picSize(); redraw(); } return; }
   if (drag.knob) {                                            // the corner follows the finger, the opposite one stays put
-    if (!drag.moved) { if (Math.hypot(x - drag.x, y - drag.y) < 8) return; drag.moved = true; snap(); }
+    if (!drag.moved) { if (!slid(e, .5)) return; drag.moved = true; snap(); }
     const [l, t, w, dg] = drag.knob, p = drag.item, h = Math.sqrt(dg * dg - w * w), k = ((x - l) * w + (y - t) * h) / (dg * dg);
     resize(p, Math.min(w * k, W - l, (H - t) * w / h) / W); const [, , nw, nh] = picBox(p); p.x = (l + nw / 2) / W; p.y = (t + nh / 2) / H; picSize(); redraw(); return;
   }
-  if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 24) return;
+  if (!drag.moved && !slid(e)) return;
   if (!drag.moved) { drag.moved = true; if (drag.item === caps) snap(); else if (drag.item) { snap(); delete drag.item.auto; selItem = drag.item; selClip = null; picked(); } }
   if (drag.item) { if ('x' in drag.item) drag.item.x = clamp(x / W + drag.ox); drag.item.y = drag.item === caps ? Math.min(.9, Math.max(.08, y / H + drag.oy)) : clamp(y / H + drag.oy); if (!player) redraw(); }
 };
+// a finger never holds quite still, so it takes a real slide to count as dragging (measured on the screen: the video can be small)
+const slid = (e, k = 1) => Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) > (e.pointerType === 'mouse' ? 4 : 12) * k;
 const clamp = v => Math.min(.98, Math.max(.02, v));
 view.onpointerup = e => {
   fingers.delete(e.pointerId); if (drag?.pinch && fingers.size) return;
   const d = drag; drag = null; if (d?.item === caps) { if (d.moved) { if (!player) redraw(); return; } d.item = null; }      // a tap on a caption still plays
   if (!d || (d.moved && d.item)) return;
-  if (d.item && selItem !== d.item) { selItem = d.item; selClip = null; panel(isPic(d.item) ? 'pics' : 'texts'); picked(); redraw(); }
+  const b = $('play').getBoundingClientRect(), onPlay = !player && !selItem && Math.hypot(d.cx - (b.left + b.right) / 2, d.cy - (b.top + b.bottom) / 2) < b.width / 2 + 6;      // the play button plays, whatever lies under it
+  if (d.item && selItem !== d.item && !onPlay) { selItem = d.item; selClip = null; panel(isPic(d.item) ? 'pics' : 'texts'); picked(); redraw(); }
   else if (!d.moved) player ? stop() : play();
 };
 view.onpointercancel = e => { fingers.delete(e.pointerId); drag = null; };

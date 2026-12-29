@@ -209,3 +209,9 @@ test('pictures can be resized, turned and cropped, and old drafts look the same'
   turn(p); near(p.c, [0, 0, .5, 1]); assert.equal(p.r, 0);
   near(pullCrop([0, 0, 1, 1], 2, [-.25, -2]), [0, 0, .75, .08]); near(pullCrop([.2, .2, .5, .5], -1, [.9, -.9]), [.5, 0, .5, .5]);
 });
+test('the last word before a silence is kept when a faint noise follows it, so a line said twice is seen', async () => {
+  const { mark } = await import('../hear.js'), n = 5 * RATE, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const t = i / RATE; x[i] = (t < 1.2 || t > 1.7 && t < 2.6 || t > 4.2 ? .3 : t > 3.4 && t < 3.6 ? .012 : .0005) * Math.sin(i * .3) * (1 + .3 * Math.sin(i * .01)); }
+  const w = (w, s, e) => ({ w, s, e }), words = [w('This', 0, .3), w('is', .3, .5), w('a', .5, .7), w('test.', .7, 1.2), w('This', 1.7, 1.9), w('is', 1.9, 2.1), w('a', 2.1, 2.2), w('test.', 2.2, 4.2), w('Bye.', 4.3, 4.9)];
+  assert.deepEqual(mark(C.envelope(x, RATE), [{ words, off: 0 }]).filter(w => !w.off).map(w => w.w), ['This', 'is', 'a', 'test.', 'Bye.']);
+});
