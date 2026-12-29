@@ -107,7 +107,7 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
     if (to - from < 1 || P.reduce((n, [s, e]) => n + Math.max(0, Math.min(e, to) - Math.max(s, from)), 0) > .8 * (to - from)) continue;
     let talk = false;
     for (let t = from + .2; t < to - .3 && !talk; t += 20) talk = (await ask(pcm.slice(Math.floor(t * 16000), Math.floor(Math.min(to - .1, t + 20) * 16000)))).some(w => !C.FILLER.test(w.w));
-    if (talk) continue;
+    if (talk) { if (a || b) (a || b).talk = [from, to]; continue; }
     if (a) a.e = from;
     if (b) b.hush = [a ? from + .25 : 0, to - .15]; else a.after = [from + .25, to];
   }
@@ -116,7 +116,7 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
 
 /** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
 export function mark(env, heard) {
-  const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => { const x = { ...w, s: w.s + h.off, e: w.e + h.off }; for (const k of ['hush', 'after']) if (w[k]) x[k] = w[k].map(t => t + h.off); return x; }));
+  const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => { const x = { ...w, s: w.s + h.off, e: w.e + h.off }; for (const k of ['hush', 'after', 'talk']) if (w[k]) x[k] = w[k].map(t => t + h.off); return x; }));
   const words = said.filter(w => !bumps.some(([s, e]) => spoken(w) > s - .1 && spoken(w) < e + .1));      // it can hear a "that" in a bumped phone
   return C.findMistakes(tidyNumbers(words));
 }

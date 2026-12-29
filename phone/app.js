@@ -312,6 +312,7 @@ async function hearing(ears, again = false) {
       const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, takes, mono, marked);
       recut(); placePops(); at = Math.min(C.toOut(K, src), len); still(); drawPanel(); autosave();
       lookAtPops();
+      if (!drag && !/^(TEXTAREA|INPUT)$/.test(document.activeElement?.tagName) && !making && !$('edit').hidden && !document.querySelector('dialog[open]')) askTwice();      // they shouldn't have to go looking for it
     });
   } catch (e) {
     console.error(e); if (V !== v || me !== job) return;
@@ -439,19 +440,20 @@ function status() {
   $('len').textContent = `${clock(V.dur)} is now ${clock(len)}`;
   const n = heard === 'yes' ? live.filter((w, i) => w.off && w.off !== 'you' && !(live[i - 1]?.off)).length : 0;
   const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + (p.x.light ? 1 : p.x.lit || 0) / V.parts.length, 0) : listenDone;
-  const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length;
+  const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length, q = questions().length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'I couldn\'t check for mistakes, so they\'re still in. Check your internet.'
     : V.back ? 'Here\'s your draft, right where you left off.' + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '')
+    : q ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. Did you mean to say ${q > 1 ? `${q} lines` : 'one line'} twice?`
     : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: ${unsure().some(i => words[i].ask[2]) ? 'you covered something twice, so pick which one to keep.' : `you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.`}` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '') + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '');
-  $('retry').hidden = heard !== 'failed';
+  $('retry').hidden = heard !== 'failed'; $('check').hidden = !q; $('check').textContent = q > 1 ? `Check ${q} lines` : 'Check it';
   $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
   $('note').hidden = !!openPanel && !busy && !wide.matches;                   // while it's still working, it stays in sight
 }
-const snap = () => { history.push(JSON.stringify({ off: words.map(w => w.off), ask: words.map(w => w.ask || 0), pics, texts, caps, ops, splits })); if (history.length > 60) history.shift(); undoBtn(); autosave(); };
+const snap = () => { history.push(JSON.stringify({ off: words.map(w => w.off), ask: words.map(w => w.ask || 0), okd: words.map(w => w.okd || 0), pics, texts, caps, ops, splits })); if (history.length > 60) history.shift(); undoBtn(); autosave(); };
 const undoBtn = () => $('undo').disabled = !history.length;
 $('undo').onclick = () => {
   const h = JSON.parse(history.pop()), src = C.toSrc(K, at);
-  if (h.off.length === words.length) words.forEach((w, i) => { w.off = h.off[i]; w.ask = h.ask[i]; });
+  if (h.off.length === words.length) words.forEach((w, i) => { w.off = h.off[i]; w.ask = h.ask[i]; w.okd = h.okd[i]; });
   pics = h.pics; texts = h.texts; caps = h.caps; ops = h.ops; splits = h.splits;
   selItem = selWord = selClip = null; stop(); recut(); at = C.toOut(K, src); undoBtn(); drawPanel(); still(); autosave();
 };
@@ -574,12 +576,15 @@ async function* frameTimes(p, step) {
     p.times.push(t); yield C.toSrc(K, t + step / 2);
   }
 }
-async function play(again = false) {
-  if (player || !len) return;
+function wakeSound() {
   try { navigator.audioSession && (navigator.audioSession.type = 'playback'); } catch {}   // so it's heard with the ringer off
   if (AC && AC.state !== 'running') { AC.close().catch(() => {}); AC = null; }      // an iPhone can put its sound to sleep for good: start a new one
   AC ||= new (window.AudioContext || window.webkitAudioContext)();
   AC.resume().catch(() => {});
+}
+async function play(again = false) {
+  if (player || !len) return;
+  wakeSound();
   if (at > len - .1) at = 0;
   selItem = selClip = null; picked(); peek = null;
   const p = player = { from: at, q: [], times: [], t0: null, dead: false };
@@ -833,16 +838,58 @@ const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time.
 const unsure = () => heard !== 'yes' ? [] : words.flatMap((w, i) => w.ask && !live[i].off && live.slice(w.ask[0] + 1, w.ask[1] + 1).some(x => !x.off) ? [i] : []);
 /** Lines cut as a mistake or an earlier try, as [first word, last word]. */
 const cutLines = () => { const out = []; live.forEach((w, i) => { if (!w.off || w.off === 'you') return; const last = out.at(-1); if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); }); return out.filter(([a, b]) => b - a > 1 && live.slice(a, b + 1).some(w => w.off !== 'filler')); };
+/** "now looking back [at that, now looking back] at that" is where it's cut, for the sound. "[now looking back at that,] now looking back at that" is easier to read. */
+const readable = ([a, b]) => { while (a > 0 && !live[a - 1].off && C.norm(live[a - 1].w) === C.norm(live[b].w)) a--, b--; return [a, b]; };
 let cutsOpen = false;
 function drawCuts() {
   const L = heard === 'yes' ? cutLines() : [], box = $('cutList'); box.hidden = !L.length; box.open = cutsOpen;
   $('cutSum').textContent = `I cut ${L.length} line${L.length > 1 ? 's' : ''} you started over or said twice`;
   $('cutRows').replaceChildren(...L.map(([a, b]) => {
-    const t = live.slice(a, b + 1).map(w => w.w), row = el('div'), back = el('button', { textContent: 'Put it back', type: 'button' });
-    back.onclick = () => { stop(); selWord = [a, b]; $('wcut').onclick(); };
+    const [x, y] = readable([a, b]), t = live.slice(x, y + 1).map(w => w.w), row = el('div'), back = el('button', { textContent: 'Put it back', type: 'button', onclick: () => putBack(a, b) });
     row.append(el('p', { textContent: '"' + (t.length > 20 ? t.slice(0, 12).join(' ') + ' ... ' + t.slice(-5).join(' ') : t.join(' ')) + '"' }), back); return row;
   }));
 }
+/** Uncuts these words, the way they were said. */
+function putBack(a, b) {
+  snap(); stop(); const s = words[a].s; for (let i = a; i <= b; i++) { words[i].off = false; words[i].okd = 1; }
+  if (ops.length) ops.push({ keep: [s, words[b].e] });      // so it also wins over earlier drags
+  selWord = null; recut(); at = Math.max(0, Math.min(len, C.toOut(K, s))); drawPanel(); still();
+}
+/** The lines cut because they sound said twice, that the person hasn't said yes or no to yet: the ones it's least sure about first. */
+const questions = () => { if (heard !== 'yes') return []; const may = ([a, b]) => words.slice(a, b + 1).some(w => w.off === 'maybe') ? 0 : 1; return cutLines().filter(([a, b]) => { const w = words.slice(a, b + 1); return !w.some(x => x.okd) && w.some(x => /^(repeat|again|maybe)$/.test(x.off)); }).sort((x, y) => may(x) - may(y) || x[0] - y[0]); };
+/** "Did you mean to say this twice?", one line at a time. They're cut already, so doing nothing leaves them out. Gives back false if they closed it. */
+let asking = false;
+async function askTwice() {
+  if (asking) return false; asking = true; stop();
+  const all = questions().length; let from = null;
+  const quiet = () => { try { from?.stop(); } catch {} from = null; };
+  try {
+    for (let n = 1, L; (L = questions()).length; n++) {
+      const [A, B] = L[0], [a, b] = readable(L[0]), size = b - a + 1, text = t => '"' + (t.length > 24 ? t.slice(0, 14).join(' ') + ' ... ' + t.slice(-7).join(' ') : t.join(' ')) + '"', on = i => live[i] && (!live[i].off || i > b && i <= B);
+      // the take that stayed is nearly always the one after it, now and then the one before
+      const near = step => { const out = []; for (let i = step > 0 ? b + 1 : a - 1; live[i] && out.length < Math.min(24, size + 6); i += step) if (on(i)) { if (step < 0 && out.length && /[.?!]$/.test(live[i].w)) break; out.push(i); if (step > 0 && out.length >= size - 1 && /[.?!]$/.test(live[i].w)) break; } return step > 0 ? out : out.reverse(); };
+      const match = i => live.slice(a, b + 1).some(w => C.same(C.norm(w.w), C.norm(live[i].w))), like = I => I.filter(match).length, next = near(1), prev = near(-1), kept = like(prev) > like(next) ? prev.slice(prev.findIndex(match)) : next, first = Math.min(a, kept[0] ?? a), last = Math.max(b, kept.at(-1) ?? b);
+      const said = await new Promise(done => {
+        const d = el('dialog', { className: 'ask twice' }), end = v => { quiet(); d.close(); d.remove(); done(v); };
+        const hear = el('button', { className: 'ghost', type: 'button', textContent: 'Hear both', onclick: () => {
+          if (from) { quiet(); hear.textContent = 'Hear both'; return; }
+          wakeSound(); const x = Math.floor(Math.max(0, words[first].s - .1) * V.rate), y = Math.ceil(Math.min(V.dur, words[last].e + .15) * V.rate), buf = AC.createBuffer(V.ch.length, Math.max(1, y - x), V.rate); V.ch.forEach((c, i) => buf.copyToChannel(c.subarray(x, y), i));
+          const me = from = AC.createBufferSource(); me.buffer = buf; me.connect(AC.destination); me.onended = () => { if (from === me) { from = null; hear.textContent = 'Hear both'; } }; me.start(); hear.textContent = 'Stop';
+        } });
+        d.append(...(all > 1 ? [el('small', { textContent: `${Math.min(n, all)} of ${all}` })] : []), el('h2', { textContent: 'Did you mean to say this twice?' }),
+          el('p', { className: 'cutit' }, el('b', { textContent: 'I cut' }), el('span', { textContent: text(live.slice(a, b + 1).map(w => w.w)) })), ...(kept.length ? [el('p', {}, el('b', { textContent: 'I kept' }), el('span', { textContent: text(kept.map((i, x) => x === kept.length - 1 && !/[.?!]$/.test(live[i].w) ? live[i].w.replace(/,$/, '') + '...' : live[i].w)) }))] : []), hear,
+          el('button', { className: 'go', type: 'button', textContent: 'No, leave it cut', onclick: () => end('cut') }), el('button', { className: 'yes', type: 'button', textContent: 'Yes, put it back', onclick: () => end('back') }), ...(L.length > 1 ? [el('button', { className: 'ghost', type: 'button', textContent: `Leave all ${L.length} cut`, onclick: () => end('all') })] : []));
+        d.oncancel = () => end(''); document.body.append(d); d.showModal();
+      });
+      if (!said) return false;
+      if (said === 'back') putBack(A, B);
+      else { snap(); for (const [x, y] of said === 'all' ? L : [[A, B]]) for (let i = x; i <= y; i++) words[i].okd = 1; autosave(); }
+      status();
+    }
+    return true;
+  } finally { asking = false; }
+}
+$('check').onclick = askTwice;
 $('cutList').ontoggle = () => { cutsOpen = $('cutList').open; };
 function drawWords() {
   drawCuts();
@@ -908,7 +955,7 @@ function wbar() {
   $('wbar').hidden = !(w || item || clip); $('wsplit').hidden = !clip; $('wall').hidden = !item || selItem.d > 900 || isPic(selItem) && !!media.get(selItem.id).dur;
   if (w) {
     const [a, b] = w, off = live.slice(a, b + 1).every(x => x.off), n = b - a + 1;
-    $('wbarT').textContent = off ? { repeat: 'You said it again, so this take is cut.', again: 'You said it again in other words, so this try is cut.', mistake: 'Cut as a mistake.', filler: 'Cut as filler.' }[live[a].off] || 'This is cut.' : `${n} word${n > 1 ? 's' : ''} picked`;
+    $('wbarT').textContent = off ? { repeat: 'You said it again, so this take is cut.', again: 'You said it again in other words, so this try is cut.', maybe: 'This sounds said twice, so it\'s cut.', mistake: 'Cut as a mistake.', filler: 'Cut as filler.' }[live[a].off] || 'This is cut.' : `${n} word${n > 1 ? 's' : ''} picked`;
     $('wcut').textContent = off ? 'Put it back' : 'Cut';
   } else if (item) { const [a, b] = span(selItem); $('wbarT').textContent = `Up for ${(b - a).toFixed(1)} sec`; $('wcut').textContent = 'Remove'; }
   else if (clip) { $('wbarT').textContent = 'Drag the ends to trim.'; $('wcut').textContent = 'Cut'; }
@@ -1015,6 +1062,7 @@ $('make').onclick = async () => {
     const a = await ask('I couldn\'t check this video for mistakes, so any repeated lines are still in it.', [['again', 'Check it again'], ['make', 'Make it anyway']]);
     if (a !== 'make') { if (a) listenAgain(); return; }
   }
+  if (questions().length && !await askTwice()) return;
   making = true;
   if (worker && !waits.size && !placing) { worker.terminate(); worker = null; modelReady = false; }      // gives the phone its memory back
   busy('Making your video', 'Keep this page open until it\'s done.', true);

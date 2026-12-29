@@ -28,7 +28,7 @@ export function joinEnvelopes(list) {
 }
 
 /** Every quiet gap, as [start, end], keeping a hair of room at each side. */
-export function pauses(env, air = 0.03, mingap = 0.12) {
+export function pauses(env, air = 0.02, mingap = 0.12) {
   const { db, dur, quiet } = env, N = db.length, loud = Array.from(db, d => d > quiet);
   if (!loud.includes(true)) return [];
   // fill dips under 80 ms (inside words), then drop clicks under 70 ms
@@ -46,8 +46,8 @@ export function pauses(env, air = 0.03, mingap = 0.12) {
     let a = i, b = j;
     if (!lead) while (a < j && a - i < 12 && db[a] > soft) a++;
     if (!tail) while (b > a && j - b < 12 && db[b - 1] > soft) b--;
-    const s = lead ? 0 : a * HOP + air, e = tail ? dur : b * HOP - air - .02;
-    if (e - s >= (lead || tail ? .05 : mingap - 2 * air - .02)) out.push([r3(s), r3(e)]);
+    const s = lead ? 0 : a * HOP + air, e = tail ? dur : b * HOP - air - .015;
+    if (e - s >= (lead || tail ? .05 : mingap - 2 * air - .015)) out.push([r3(s), r3(e)]);
     i = j;
   }
   return out;
@@ -95,7 +95,7 @@ export function restarts(W) {
       if (/^(and|then|but|or)$/.test(B[0]) && B[0] !== A[0] && !/^(and|then|but|or)$/.test(A[0])) continue;   // "I was tired, and I was ready to quit" goes on
       let m = 0; while (m < A.length && same(A[m], B[m] || '')) m++;
       const near = lcs(A, B.slice(0, A.length + 2)) / A.length, big = A.filter(w => !LIGHT.test(w)), more = big.length && lcs(big, B) / big.length;
-      if (m >= 2 && m / A.length >= .25 && !(full(j) && near < .5) || near >= .6 || m && more >= .5 && !full(j)) { out.push({ from: k[i], to: k[j], a: text(i, j), b: text(j, end), full: full(j) }); break; }
+      if (m >= 2 && m / A.length >= .25 && !(full(j) && near < .5) || near >= .6 || m && more >= .5 && !full(j)) { out.push({ from: k[i], to: k[j], a: text(i, j), b: text(j, end), full: full(j), alike: m > 0 || near === 1, whole: A.length > 3 && lcs(A, B.slice(0, A.length + 1)) === A.length }); break; }
     }
   }
   return out;
@@ -310,14 +310,16 @@ export function allCuts(env, words, dur) {
   const loud = t => env.db[Math.floor(t / HOP)] > env.voice;
   const real = w => w.e - w.s < 1.2;                       // a longer "word" is a timing glitch over a silence
   // A tiny pause in the middle of a sentence is how people talk: cutting those is what makes a video choppy.
-  const beat = (s, e) => e - s < .2 && s > .001 && e < dur - .001 && !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');
+  const talk = (s, e) => words.some(w => w.talk && w.talk[0] < e && w.talk[1] > s);      // someone may be talking there, but it's hard to hear
+  const inside = s => !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');      // in the middle of a sentence
+  const beat = (s, e) => e - s < (talk(s, e) ? .2 : .15) && s > .001 && e < dur - .001 && inside(s);
   for (const [s, e] of bumps(env)) if (!words.some(w => !w.off && w.s < e && w.e > s)) cuts.push([Math.max(0, s - .04), e + .04]);
   for (const [s, e] of P) {
     if (beat(s, e)) continue;
     const mid = (s + e) / 2;
     // a short dip can be part of a word; a real quarter second of quiet never is
     if (e - s < .25 && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < w.e - .05)) continue;
-    cuts.push([s, e]);
+    cuts.push(s > .001 && e < dur - .001 && inside(s) ? [s + .02, e - .025] : [s, e]);      // a "t" or a "p" needs a hair of quiet before it
   }
   for (const w of words) for (const g of [w.hush, w.after]) if (g) cuts.push(g);      // no talking there, only music or noise (see hear.js)
   const kept = words.filter(w => !w.off);
@@ -333,7 +335,7 @@ export function allCuts(env, words, dur) {
       s += .03;
       while (e > s && (loud(e) || loud(e + HOP))) e -= HOP;
       e -= .06;
-      if (e - s >= .12 && !beat(s, e)) cuts.push([s, e]);
+      if (e - s >= .12 && !beat(s, e) && !env.db.subarray(Math.round(s / HOP), Math.round(e / HOP)).some(d => d > env.voice)) cuts.push([s, e]);
     }
   }
   // Music or a noisy room never gets quiet enough: then go by the words alone, with more room at each side.
@@ -346,7 +348,19 @@ export function allCuts(env, words, dur) {
       const e = c ? c[0] : to; if (e - s > (c ? .05 : .15) && e - s < .9) cuts.push([s, e + (c ? .01 : 0)]);
     });
   }
-  return merge(cuts, dur, kept);
+  const out = merge(cuts, dur, kept); if (spread(env) >= 32) return out;
+  const ends = w => Math.min(w.e, w.s + .2 + .06 * w.w.length), gone = words.filter(w => w.off && w.off !== 'filler');
+  // a drum beat or a creak left over between two cuts, with no word in it
+  for (let i = 1; i < out.length; i++) if (out[i][0] - out[i - 1][1] < .5 && !talk(out[i - 1][1], out[i][0]) && !kept.some(w => w.s < out[i][0] && ends(w) > out[i - 1][1])) { out[i - 1][1] = out[i][1]; out.splice(i--, 1); }
+  return merge(out.map(([s, e]) => talk(s, e) || gone.some(w => w.s < e && w.e > s) ? [s, e] : widen(env, s, e, kept, dur)), dur, kept);
+}
+/** How loud the music is where nobody talks says where the talking next to it really stops and starts, better than the word times do. */
+function widen(env, s, e, kept, dur) {
+  const { db } = env, A = Math.round(s / HOP), B = Math.round(e / HOP); if (B - A < 15) return [s, e];
+  const room = pct(Float32Array.from(db.subarray(A, B)).sort(), .9) + 1, a = kept.filter(w => w.s < s).pop(), b = kept.find(w => w.s > e - .1);
+  const talk = i => db[i] > room && db[i + 1] > room, from = a ? Math.max(a.s + .15 + .04 * a.w.length, s - .4) : 0, to = b ? Math.min(b.s, e + .4) : dur;
+  let x = A, y = B; while (x * HOP > from && !talk(x - 2)) x--; while (y * HOP < to && !talk(y)) y++;
+  return [s < .001 ? s : Math.min(s, r3(x * HOP + .09)), e > dur - .001 ? e : Math.max(e, r3(y * HOP - .11))];
 }
 
 /** What the person dragged on the strip, in order: { cut: [s, e] } or { keep: [s, e] }, on top of the automatic cuts. */
@@ -379,7 +393,7 @@ export function isHum(pcm, rate, s, e) {
   return db.length > 4 && Math.max(...cross) < .13 && Math.sqrt(db.reduce((a, b) => a + (b - m) ** 2, 0) / db.length) < 4;
 }
 
-const MIN_CUT = .15, MIN_KEEP = .3;                        // shorter ones only make the picture jump
+const MIN_CUT = .1, MIN_KEEP = .3;                        // shorter ones only make the picture jump
 export function merge(cuts, dur, kept = []) {
   const m = [];
   for (const [s, e] of [...cuts].sort((a, b) => a[0] - b[0])) {

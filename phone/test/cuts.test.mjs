@@ -152,16 +152,18 @@ test('the final video is made at full quality first, in whole numbers, with gent
 
 // stands in for the model: lines about the same thing point the same way
 const about = keys => async texts => texts.map(t => { const v = keys.map(k => k.test(t) ? 1 : 0).concat(.3); const n = Math.hypot(...v); return v.map(x => x / n); });
-test('a line said again in other words: the first try goes, or it asks', async () => {
+test('a line said again in other words: the first try goes, and one it is not sure about is marked to ask', async () => {
   const run = async (s, keys) => (await sayAgain(talk(s), about(keys))), kept = W => W.filter(w => !w.off).map(w => w.w).join(' ');
   const hook = [/hook|grab/i, /story/i, /scroll/i];
   assert.equal(kept(await run('Here is a story for you. | You want to make sure your hook is | Your hook needs to grab people right away. | Or they scroll past you today.', hook)), 'Here is a story for you. Your hook needs to grab people right away. Or they scroll past you today.');
   assert.equal(kept(await run('My daughter loves this hook. | My son loves this hook.', hook)), 'My daughter loves this hook. My son loves this hook.');
   assert.equal(kept(await run('You need a big hook. | You do not need a big hook.', hook)), 'You need a big hook. You do not need a big hook.');
   assert.equal(kept(await run('Do you want a better hook today? | Yes you want a better hook today.', hook)), 'Do you want a better hook today? Yes you want a better hook today.');
-  const asks = async s => (await run(s, [/plan|post/, /budget|editing/, /people/])).some(w => w.ask);
+  const asks = async s => (await run(s, [/plan|post/, /budget|editing/, /people/])).some(w => w.off === 'maybe');
   assert.ok(await asks('I also need the post production. | I also need the editing part to be so much simpler at the end.'));        // dropped, then started over
   assert.ok(!await asks('You need to have a plan. | You need to have a budget. | You need to have a reason for people to stay until the end.'));
+  assert.equal(kept(await run('You need a good plan for this. | Most people never do it. | You need a good plan for this. | So here is mine.', [/plan/, /people/, /mine/])), 'Most people never do it. You need a good plan for this. So here is mine.');
+  assert.equal(kept(await run('I love it. | It works. | I love it. | Go.', hook)), 'I love it. It works. I love it. Go.');
   const L = [{ t: ['my', 'boss', 'was', 'surprised', 'when', 'i', 'told', 'him', 'that'], full: true, text: 'x.' }, { t: ['i', 'told', 'my', 'boss', 'and', 'he', 'was', 'shocked', 'too'], full: true, text: 'y.' }];
   assert.deepEqual([.9, .7, .5].map(x => verdict(L, x)), ['yes', 'maybe', null]);
 });

@@ -162,6 +162,10 @@ textarea,#caps input{width:100%;border:1px solid var(--line);border-radius:12px;
 .ask{border:0;border-radius:22px;padding:24px;width:min(360px,calc(100vw - 32px));text-align:center;color:var(--ink)}
 .ask::backdrop{background:#0b2a2cb0}
 .ask p{margin-bottom:18px;font-weight:500}.ask button{width:100%}
+.twice{width:min(440px,calc(100vw - 24px));padding:20px;text-align:left}.twice small{display:block;color:var(--soft);font-size:14px;margin-bottom:2px}.twice h2{font-size:22px;line-height:1.25;margin:0 0 14px}
+.twice p{margin:0 0 8px;padding:12px;border-radius:14px;background:#eef4f3;font-size:16px;line-height:1.4}.twice p b{display:block;font-size:13px;color:var(--soft);font-weight:600;margin-bottom:2px}.twice p.cutit{background:var(--pink)}.twice .cutit span{text-decoration:line-through;text-decoration-color:#b8412c}
+.twice button{margin-top:8px}.twice .yes{min-height:54px;border:2px solid var(--deep);color:var(--deep);font-weight:600}
+@media not all and (min-width:900px){.twice{margin-bottom:12px}}
 
 /* ---------- on a computer ---------- */
 @media(hover:hover){
