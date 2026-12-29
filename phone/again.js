@@ -73,6 +73,39 @@ export async function sayAgain(words, mean) {
   return W;
 }
 
+/* ---------- the same thing covered twice ---------- */
+// words that say nothing about the subject
+const EMPTY = new Set("a an the and or but so if of to in on at for with from by as is are was were be been am i i'm im you your you're we our we're they them their they're he she his her it it's its this that that's these those there here just really actually like can could will would going gonna want go get got do did does don't not no have has had then when what how why who which up down out all some any one okay ok alright hey um uh well know think say said make now see also more very let let's me my i'll i've you'll about into because".split(' '));
+const RECAP = /^(recap|summary|summarize|review|remember|reminder)$/, CUE = /^(okay|ok|alright|hey)$/;
+const stem = w => w.replace(/'s$/, '').replace(/(ing|ed|es|s)$/, '');
+/** Places where the same words come up in the same order: [place in a, place in b]. */
+function inOrder(a, b) {
+  const L = Array.from({ length: a.length + 1 }, () => new Uint8Array(b.length + 1)), out = [];
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i][0] === b[j][0] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  for (let i = 0, j = 0; i < a.length && j < b.length;) if (a[i][0] === b[j][0]) out.push([a[i++][1], b[j++][1]]); else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  return out;
+}
+/** Someone who talks a thing through and then does all of it again (to the camera, then as a tutorial): the same subjects come back in the same order. Both are whole, so it's only a question: ask = [last word of the first, last word of the second, 1]. */
+export function twice(words) {
+  const W = words.map(w => ({ ...w })), on = W.flatMap((w, i) => w.off ? [] : [i]), t = on.map(i => norm(W[i].w)), big = t.map(w => !w || EMPTY.has(w) ? '' : stem(w)), n = on.length;
+  const start = b => { if (!b) return true; const p = W[on[b - 1]], w = W[on[b]]; return /[.?!]$/.test(p.w) || on[b] === on[b - 1] + 1 && w.s - p.e > .6 || CUE.test(t[b]) && /,$/.test(p.w); };
+  const S = t.flatMap((_, b) => start(b) ? [b] : []), found = [];
+  for (const b of S) if (b >= 12 && n - b >= 12 && !t.slice(b, b + 6).some(w => RECAP.test(w))) for (const k of [30, 45, 60, 80, 110, 150, 210]) {
+    const of = (x, y) => big.slice(x, y).flatMap((w, i) => w ? [[w, x + i]] : []), A = of(Math.max(0, b - k), b), B = of(b, b + k); let at = inOrder(A, B);
+    while (at.length > 1 && (at[1][0] - at[0][0] > 25 || at[1][1] - at[0][1] > 25)) at.shift();
+    const same = new Set(at.map(x => big[x[0]])).size, share = same / Math.max(1, Math.min(A.length, B.length));
+    if (same >= 6 && share >= .5 && same * share >= 3.3) found.push({ b, at, score: same * share });
+  }
+  const used = [];
+  for (const { b, at } of found.sort((x, y) => y.score - x.score)) {
+    const a = Math.max(...S.filter(s => s <= at[0][0])), next = S.find(s => s > at[at.length - 1][1]) ?? n, i = on[a], j = on[next - 1];
+    if (b - a < 12 || next - b < 12 || used.some(([x, y]) => i <= y && j >= x)) continue;
+    used.push([i, j]); for (let k = i; k <= j; k++) if (W[k].ask) delete W[k].ask;
+    W[i].ask = [on[b - 1], j, 1];
+  }
+  return W;
+}
+
 /** The model itself. ort = the engine, net = the model, vocab = its word pieces with their numbers. */
 export function meanings(ort, net, vocab) {
   const pieces = text => {

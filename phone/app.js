@@ -1,16 +1,18 @@
 // The phone editor. Everything happens on the phone: read the videos, cut them, show them, save the result.
 //   cuts.js     decides what to cut           listen.js   turns the talking into words (background), with hear.js + ears.js
 //   place.js    decides when pop-ups come up  drafts.js   saves unfinished videos on the phone
-//   again.js    finds lines said again in other words
+//   again.js    finds lines said again in other words, and the same thing covered twice
+//   frame.js    how a picture sits on the video: size, turn and crop
 import * as M from 'mediabunny';
 import * as C from './cuts.js';
 import * as Drafts from './drafts.js';
-import { sayAgain } from './again.js';
+import { sayAgain, twice } from './again.js';
+import { box, part, drawPic, turn, pullCrop, WHOLE, START } from './frame.js';
 import { openings, place } from './place.js';
 import { finish, mark } from './hear.js';
 
 const $ = id => document.getElementById(id);
-const W = 1080, H = 1920, PIC_W = 432, PIC_MAXH = 1056;      // same sizes as tools/render.py
+const W = 1080, H = 1920, PIC_W = 432;
 const view = $('view'), vctx = view.getContext('2d');
 
 const newCaps = () => ({ on: false, mode: 'few', y: .66, fixes: { few: {}, one: {} } });
@@ -41,7 +43,7 @@ const copyOf = (src, w, h) => { const c = el('canvas', { width: Math.max(1, Math
 async function readPicture(file) {
   let src;
   try { src = await createImageBitmap(file); } catch { src = el('img', { src: URL.createObjectURL(file) }); await src.decode(); }
-  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, 1200 / Math.max(w, h));
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = Math.min(1, 2000 / Math.max(w, h));      // sharp enough to fill the video
   return copyOf(src, w * k, h * k);
 }
 async function loadMedia(file, id = newId()) {
@@ -296,6 +298,7 @@ async function hearing(ears, again = false) {
     const mono = new Float32Array(Math.round(V.dur * 16000)); for (const [i, x] of ears.entries()) mono.set((await x.opened).mono, Math.round(V.parts[i].off * 16000));
     const takes = all.map((h, i) => ({ ...h, off: V.parts[i].off })); let marked = mark(V.env, takes);
     try { crashMark(true); marked = await sayAgain(marked, mean); } catch (e) { console.warn(e); } finally { crashMark(false); }      // without it, only the repeats go
+    marked = twice(marked);
     if (V !== v || me !== job) return;
     whenFree(() => {
       const src = C.toSrc(K, at); stop(); heard = 'yes'; words = finish(V.env, takes, mono, marked);
@@ -419,7 +422,7 @@ function status() {
   const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + (p.x.light ? 1 : p.x.lit || 0) / V.parts.length, 0) : listenDone;
   const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'I couldn\'t check for mistakes, so they\'re still in. Check your internet.'
-    : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '') + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '');
+    : (n ? `Done! Pauses and ${n} mistake${n > 1 ? 's' : ''} cut. ` : `Done! Pauses cut. ${m ? '' : 'I didn\'t hear any mistakes.'}`) + (m ? `Tap Words: ${unsure().some(i => words[i].ask[2]) ? 'you covered something twice, so pick which one to keep.' : `you may have said ${m > 1 ? m + ' lines' : 'a line'} twice.`}` : n ? 'Tap Words to check.' : '') + (pops ? ` I placed your pop-up${pops > 1 ? 's' : ''} too.` : '') + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '');
   $('retry').hidden = heard !== 'failed';
   $('note').className = 'note ' + (busy ? 'wait' : heard === 'yes' ? 'ok' : 'bad'); $('noteBar').style.width = Math.round(done * 100) + '%';
   $('note').hidden = !!openPanel && !busy && !wide.matches;                   // while it's still working, it stays in sight
@@ -491,10 +494,7 @@ function drawText(g, x) {
   });
   return box;
 }
-function picBox(p) {
-  const m = media.get(p.id), h = Math.min(PIC_W * m.h / m.w, PIC_MAXH);
-  return [Math.min(Math.max(p.x * W - PIC_W / 2, 0), W - PIC_W), Math.min(Math.max(p.y * H - h / 2, 0), H - h), PIC_W, h];
-}
+const picBox = p => box(p, media.get(p.id), W, H);
 const span = x => [C.toOut(K, x.s), Math.min(len, C.toOut(K, x.s) + x.d)];     // from when to when, in the finished video
 const isUp = (x, t) => { if (pull?.saved && pull.x === x) return true; const [a, b] = span(x); return t >= a - .001 && t < b; };
 /** Keeps the pop-up videos in step with the video under them. */
@@ -513,15 +513,18 @@ function paint(g, size, frame, t, editing, pops) {
   g.setTransform(size[0] / W, 0, 0, size[1] / H, 0, 0);
   for (const p of pics) if (isUp(p, t)) {
     const m = media.get(p.id), pic = pops ? pops.get(p) || m.img : m.vid?.readyState > 1 ? m.vid : m.img;
-    const [x, y, w, h] = picBox(p), pw = pic.videoWidth || pic.width, ph = pic.videoHeight || pic.height, sh = Math.min(ph, pw * h / w);
-    g.drawImage(pic, 0, (ph - sh) / 2, pw, sh, x, y, w, h);     // tall pictures are trimmed, not squashed
-    if (editing && selItem === p) outline(g, [x, y, w, h]);
+    const b = picBox(p); drawPic(g, pic, p, b);
+    if (editing && selItem === p) { outline(g, b); knob(g, b); }
   }
   for (const x of texts) if (x.text.trim() && isUp(x, t)) { const b = drawText(g, x); if (editing && selItem === x && b) outline(g, b); }
   const c = capAt(t), b = c && drawText(g, c); if (b && drag?.item === caps && drag.moved) outline(g, b);
 }
 const capAt = t => { const c = chunks.find(c => t >= c.s && t < c.e); return c?.text ? { text: c.text, style: 'outline', size: caps.size || 'l', y: caps.y ?? .66 } : null; };      // drafts from before captions could move have no y
 function outline(g, [x, y, w, h]) { g.strokeStyle = '#e5624c'; g.lineWidth = 6; g.setLineDash([18, 12]); g.strokeRect(x - 5, y - 5, w + 10, h + 10); g.setLineDash([]); }
+
+/** The dot on a picture's corner that makes it bigger or smaller. */
+function knob(g, b) { const [x, y] = knobAt(b); g.fillStyle = '#fff'; g.strokeStyle = '#e5624c'; g.lineWidth = 12; g.beginPath(); g.arc(x, y, 26, 0, 7); g.fill(); g.stroke(); }
+const knobAt = ([x, y, w, h]) => [Math.min(W - 34, x + w), Math.min(H - 34, y + h)];
 
 let lastFrame = null, wantStill = null;
 const redraw = () => { syncPops(); paint(vctx, [view.width, view.height], lastFrame, at, !player); follow(); markWord(); $('edit').classList.toggle('picked', !!selItem); };
@@ -717,9 +720,22 @@ addEventListener('resize', () => { if (V && !$('edit').hidden) strip(); });
 /* tap the video to play or pause; drag a picture or text to move it */
 let drag = null;
 const spot = e => { const r = view.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); return [(e.clientX - r.left - (r.width - W * k) / 2) / k, (e.clientY - r.top - (r.height - H * k) / 2) / k]; };
+const fingers = new Map();
+/** Resizes a picture around its middle. */
+const resize = (p, z) => { p.z = Math.min(1, Math.max(.12, z)); };
 view.onpointerdown = e => {
+  fingers.set(e.pointerId, spot(e));
+  if (fingers.size > 1) {                                    // two fingers: pinch the picked picture
+    const p = drag?.item !== caps && isPic(drag?.item) ? drag.item : isPic(selItem) && !player ? selItem : null, [a, b] = [...fingers.values()];
+    if (p && fingers.size === 2) { if (!drag?.moved) snap(); if (selItem !== p) { selItem = p; selClip = null; panel('pics'); picked(); } drag = { pinch: Math.max(30, Math.hypot(a[0] - b[0], a[1] - b[1])), item: p, z: picBox(p)[2] / W, moved: true }; }
+    return;
+  }
   const [x, y] = spot(e), inb = (b, m = 20) => b && x >= b[0] - m && x <= b[0] + b[2] + m && y >= b[1] - m && y <= b[1] + b[3] + m;
   drag = { x, y, moved: false, item: null };
+  if (!player && isPic(selItem) && isUp(selItem, at)) {
+    const b = picBox(selItem), [kx, ky] = knobAt(b);
+    if (Math.hypot(x - kx, y - ky) < 75) { drag = { x, y, moved: false, item: selItem, knob: [b[0], b[1], b[2], Math.hypot(b[2], b[3])] }; try { view.setPointerCapture(e.pointerId); } catch {} return; }
+  }
   if (!player) {
     vctx.setTransform(.5, 0, 0, .5, 0, 0);
     const t = [...texts].reverse().find(t => isUp(t, at) && t.text.trim() && inb(textBox(t)));
@@ -734,19 +750,27 @@ view.onpointerdown = e => {
 function textBox(t) { const g = hold2.getContext('2d'); return drawText(g, t); }
 const hold2 = document.createElement('canvas');
 view.onpointermove = e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, spot(e));
   if (!drag) return; const [x, y] = spot(e);
+  if (drag.pinch) { const [a, b] = [...fingers.values()]; if (b) { resize(drag.item, drag.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch); picSize(); redraw(); } return; }
+  if (drag.knob) {                                            // the corner follows the finger, the opposite one stays put
+    if (!drag.moved) { if (Math.hypot(x - drag.x, y - drag.y) < 8) return; drag.moved = true; snap(); }
+    const [l, t, w, dg] = drag.knob, p = drag.item, h = Math.sqrt(dg * dg - w * w), k = ((x - l) * w + (y - t) * h) / (dg * dg);
+    resize(p, Math.min(w * k, W - l, (H - t) * w / h) / W); const [, , nw, nh] = picBox(p); p.x = (l + nw / 2) / W; p.y = (t + nh / 2) / H; picSize(); redraw(); return;
+  }
   if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 24) return;
   if (!drag.moved) { drag.moved = true; if (drag.item === caps) snap(); else if (drag.item) { snap(); delete drag.item.auto; selItem = drag.item; selClip = null; picked(); } }
   if (drag.item) { if ('x' in drag.item) drag.item.x = clamp(x / W + drag.ox); drag.item.y = drag.item === caps ? Math.min(.9, Math.max(.08, y / H + drag.oy)) : clamp(y / H + drag.oy); if (!player) redraw(); }
 };
 const clamp = v => Math.min(.98, Math.max(.02, v));
-view.onpointerup = () => {
+view.onpointerup = e => {
+  fingers.delete(e.pointerId); if (drag?.pinch && fingers.size) return;
   const d = drag; drag = null; if (d?.item === caps) { if (d.moved) { if (!player) redraw(); return; } d.item = null; }      // a tap on a caption still plays
   if (!d || (d.moved && d.item)) return;
   if (d.item && selItem !== d.item) { selItem = d.item; selClip = null; panel(isPic(d.item) ? 'pics' : 'texts'); picked(); redraw(); }
   else if (!d.moved) player ? stop() : play();
 };
-view.onpointercancel = () => { drag = null; };
+view.onpointercancel = e => { fingers.delete(e.pointerId); drag = null; };
 
 /* ---------- panels ---------- */
 let openPanel = null;
@@ -783,10 +807,16 @@ function drawWords() {
   const box = $('words'); box.textContent = '';
   $('wordsHint').textContent = heard !== 'yes' ? waiting() : live.length ? 'Crossed-out words are cut. Tap a word, then drag the orange ends to pick more.' : 'I didn\'t hear any words in this video.';
   $('twice').replaceChildren(...unsure().map(i => {
-    const [a, b] = words[i].ask, say = (x, y) => '"' + live.slice(x, y + 1).filter(w => !w.off).map(w => w.w).join(' ') + '"';
-    const card = el('div', { className: 'card2' }), q = el('p', { textContent: 'Did you say this twice?' }), one = el('p', { textContent: '1. ' + say(i, a) }), two = el('p', { textContent: '2. ' + say(a + 1, b) }), row = el('div');
-    row.append(el('button', { textContent: 'Cut the first one', className: 'go2', onclick: () => { snap(); stop(); const s = words[i].s; for (let k = i; k <= a; k++) words[k].off ||= 'again'; if (ops.length) ops.push({ cut: [s, words[a].e] }); delete words[i].ask; selWord = null; recut(); at = Math.max(0, C.toOut(K, s) - 1); drawPanel(); still(); } }),
-      el('button', { textContent: 'Keep both', onclick: () => { snap(); delete words[i].ask; drawPanel(); } }));
+    const [a, b, whole] = words[i].ask, say = (x, y) => { const t = live.slice(x, y + 1).filter(w => !w.off).map(w => w.w); return '"' + (t.length > 26 ? t.slice(0, 16).join(' ') + ' ... ' + t.slice(-7).join(' ') : t.join(' ')) + '"'; };
+    const cut = (from, to) => { snap(); stop(); const s = words[from].s; for (let k = from; k <= to; k++) words[k].off ||= 'again'; if (ops.length) ops.push({ cut: [s, words[to].e] }); delete words[i].ask; selWord = null; recut(); at = Math.max(0, C.toOut(K, s) - 1); drawPanel(); still(); };
+    const see = x => () => { stop(); at = C.toOut(K, live.slice(x).find(w => !w.off).s); still(); play(); }, card = el('div', { className: 'card2' }), row = el('div');
+    if (whole) {                                              // the same thing, start to finish: either one could be the good one
+      const one = (n, x, y, cutIt) => { const p = el('p', { textContent: `${n}. ${say(x, y)}` }), r = el('div'); r.append(el('button', { textContent: 'Watch it', onclick: see(x) }), el('button', { textContent: 'Keep this one', className: 'go2', onclick: cutIt })); return [p, r]; };
+      row.append(el('button', { textContent: 'Keep both', onclick: () => { snap(); delete words[i].ask; drawPanel(); } }));
+      card.append(el('p', { textContent: 'You covered this twice. Which one do you want to keep?' }), ...one(1, i, a, () => cut(a + 1, b)), ...one(2, a + 1, b, () => cut(i, a)), row); return card;
+    }
+    const q = el('p', { textContent: 'Did you say this twice?' }), one = el('p', { textContent: '1. ' + say(i, a) }), two = el('p', { textContent: '2. ' + say(a + 1, b) });
+    row.append(el('button', { textContent: 'Cut the first one', className: 'go2', onclick: () => cut(i, a) }), el('button', { textContent: 'Keep both', onclick: () => { snap(); delete words[i].ask; drawPanel(); } }));
     card.append(q, one, two, row); return card;
   }));
   live.forEach((w, i) => { const s = el('span', { textContent: w.w, className: w.off ? 'off' : '' }); s.dataset.i = i; s.onclick = () => tapWord(i); box.append(s, ' '); });
@@ -873,8 +903,31 @@ $('picFile').onchange = async e => {
   drawPanel(); redraw(); if (bad) $('picHint').textContent = 'One of those didn\'t open. Try a screenshot of it instead.';
 };
 function seg(opts, cur, set) { const s = el('div', { className: 'seg' }); for (const [v, t] of opts) { const b = el('button', { textContent: t, onclick: () => set(v) }); b.setAttribute('aria-pressed', v === cur); s.append(b); } return s; }
+const picked1 = () => isPic(selItem) ? selItem : null;
+function picSize() { const p = picked1(); if (p) $('picSize').value = Math.round((p.z || START) * 100); }
+{ let moving = false; const r = $('picSize'); r.oninput = () => { const p = picked1(); if (!p) return; if (!moving) { snap(); moving = true; } resize(p, r.value / 100); redraw(); }; r.onchange = () => { moving = false; autosave(); }; }
+$('picTurn').onclick = () => { const p = picked1(); if (!p) return; stop(); snap(); const h = picBox(p)[3]; turn(p); resize(p, h / W); picSize(); redraw(); };      // the same size as it was, just turned
+$('picCrop').onclick = () => { const p = picked1(); if (p) { stop(); cropper(p); } };
+/** The whole picture on its own, with four corners to pull in. */
+function cropper(p) {
+  const m = media.get(p.id), pic = m.vid?.readyState > 1 ? m.vid : m.img, pw = pic.videoWidth || pic.width, ph = pic.videoHeight || pic.height, [tw, th] = p.r % 2 ? [ph, pw] : [pw, ph], k = Math.min(1, 1400 / Math.max(tw, th));
+  const c = el('canvas', { width: Math.round(tw * k), height: Math.round(th * k) }), g = c.getContext('2d'), d = el('dialog', { className: 'crop' }), area = el('div', { className: 'area' }), win = el('div', { className: 'win' }), row = el('div', { className: 'row' });
+  g.translate(c.width / 2, c.height / 2); g.rotate((p.r || 0) * Math.PI / 2); g.drawImage(pic, -pw * k / 2, -ph * k / 2, pw * k, ph * k);
+  let now = [...(p.c || WHOLE)], on = null;
+  const show = () => { const [x, y, w, h] = now.map(v => v * 100 + '%'); Object.assign(win.style, { left: x, top: y, width: w, height: h }); }, end = () => { d.close(); d.remove(); };
+  for (let i = 0; i < 4; i++) { const b = el('i', { className: 'c' + i }); b.dataset.c = i; win.append(b); }
+  area.style.aspectRatio = tw + '/' + th; area.style.width = `min(100%, ${(tw / th).toFixed(4)} * (100dvh - 210px))`; area.append(c, win);
+  area.onpointerdown = e => { if (on || !win.contains(e.target)) return; e.preventDefault(); on = { id: e.pointerId, c: +(e.target.dataset.c ?? -1), x: e.clientX, y: e.clientY, was: now }; area.setPointerCapture(e.pointerId); };
+  area.onpointermove = e => { if (on?.id !== e.pointerId) return; const r = area.getBoundingClientRect(); now = pullCrop(on.was, on.c, [(e.clientX - on.x) / r.width, (e.clientY - on.y) / r.height]); show(); };
+  area.onpointerup = area.onpointercancel = () => { on = null; };
+  row.append(el('button', { textContent: 'Show all of it', onclick: () => { now = [...WHOLE]; show(); } }), el('button', { className: 'go', textContent: 'Done', onclick: () => {
+    const all = now[2] > .995 && now[3] > .995; if (JSON.stringify(all ? null : now) !== JSON.stringify(p.c || null)) { snap(); const z = picBox(p)[2] / W * now[2] / (p.c || WHOLE)[2]; if (all) delete p.c; else p.c = now; resize(p, z); picSize(); } end(); redraw();
+  } }));
+  d.append(el('p', { textContent: 'Drag the corners to crop it.' }), area, row); d.oncancel = () => d.remove(); show(); document.body.append(d); d.showModal();
+}
 function drawPics() {
-  $('picHint').textContent = isPic(selItem) ? 'Drag it on the video to move it. Drag its ends on the strip to set when it starts and stops.' + (media.get(selItem.id).vid ? ' Its own sound is off.' : '') : pics.length ? 'Tap a pop-up on the strip to change it.' : 'It pops up at the spot you\'re stopped on.';
+  const p = picked1(); $('picForm').hidden = !p; $('picAdd').hidden = !!p && !wide.matches; picSize();
+  $('picHint').textContent = isPic(selItem) ? 'Drag it on the video to move it, or drag its corner dot to resize it. Drag its ends on the strip to set when it starts and stops.' + (media.get(selItem.id).vid ? ' Its own sound is off.' : '') : pics.length ? 'Tap a pop-up on the strip to change it.' : 'It pops up at the spot you\'re stopped on.';
 }
 $('addText').onclick = () => { stop(); snap(); const t = { text: '', s: C.toSrc(K, 0), d: 10, style: 'white', size: 'm', y: .2 }; texts.push(t); selItem = t; at = 0; selClip = null; strip(); drawPanel(); still(); $('textIn').focus(); };
 $('textIn').oninput = e => { if (!selItem || !('text' in selItem)) return; selItem.text = e.target.value; textRows(); const b = [...tlin.children].find(b => b.item === selItem); if (b) b.firstChild.textContent = selItem.text.trim() || 'Text'; redraw(); autosave(); };
@@ -944,6 +997,8 @@ $('make').onclick = async () => {
     if (await ask('Your video didn\'t finish. Close your other apps, then try again. Your changes are still here. (' + String(e?.message || e?.name || e).slice(0, 90) + ')', [['yes', 'Try again'], ['', 'Go back']])) $('make').click();
   } finally { making = false; lock?.release?.(); lightUp(); }
 };
+/** How wide a pop-up video's frames must be to look sharp at its size and crop. */
+const popWidth = (p, m) => { const [, , w, h] = picBox(p), k = p.r % 2 ? h / part(p, 1, m.h / m.w, w, h)[2] : w / part(p, 1, m.h / m.w, w, h)[2]; return Math.max(2, 2 * Math.round(Math.min(k, m.track.displayWidth) / 2)); };
 /** Makes the whole video once, as a file. Stops with an error if nothing moves for 20 seconds while the page is open. */
 async function render(fps, bitrate) {
   const c = el('canvas', { width: W, height: H }), g = c.getContext('2d', { alpha: false }); g.imageSmoothingQuality = 'high';
@@ -954,7 +1009,7 @@ async function render(fps, bitrate) {
   async function popFrames(t) {                              // the pop-up videos, frame by frame
     for (const c of clipsUp) {
       if (t < c.up[0] - .001 || t >= c.up[1]) continue;
-      c.it ||= new M.CanvasSink(c.m.track, { width: PIC_W, poolSize: 2 }).canvasesAtTimestamps((function* () { for (let x = t; x < c.up[1] + step; x += step) yield c.m.first + Math.min(Math.max(0, x - c.up[0]), c.m.dur - .02); })());
+      c.it ||= new M.CanvasSink(c.m.track, { width: popWidth(c.p, c.m), poolSize: 2 }).canvasesAtTimestamps((function* () { for (let x = t; x < c.up[1] + step; x += step) yield c.m.first + Math.min(Math.max(0, x - c.up[0]), c.m.dur - .02); })());
       const f = (await c.it.next()).value; if (f) exact.set(c.p, f.canvas);
     }
   }

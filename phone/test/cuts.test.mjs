@@ -6,7 +6,8 @@ import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
 import { bestSpot } from '../spot.js';
-import { sayAgain, verdict } from '../again.js';
+import { sayAgain, verdict, twice } from '../again.js';
+import { box, part, turn, pullCrop } from '../frame.js';
 
 const say = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 }));
 const left = s => C.findMistakes(say(s)).filter(w => !w.off).map(w => w.w).join(' ');
@@ -182,4 +183,29 @@ test('a long stretch with only music in it goes, one with talking in it stays', 
   const ask = more => async pcm => pcm.length > 8 * RATE ? [{ w: 'Hello', s: .1, e: 1.9 }, { w: 'again.', s: 6.1, e: 7.9 }] : more;
   const len = async more => { const w = await hearAll(x, e, ask(more)); return C.total(C.keeps(C.allCuts(e, w, e.dur), e.dur)); };
   assert.ok(await len([]) < 6); assert.ok(await len([{ w: 'wait', s: 1, e: 1.4 }]) > 8);
+});
+
+const flat = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 })), stays = W => C.findMistakes(W).filter(w => !w.off).map(w => w.w).join(' ');
+test('a line started over in the same breath: the first try goes, lines built alike on purpose stay', () => {
+  const end = "I'm going to bet that you didn't know you can swap your phone background for a picture so that it's not just that boring plain wall.";
+  assert.equal(stays(flat("I bet you didn't know that you can swap the phone background for a different " + end)), end);
+  for (const s of ['If you want to grow on TikTok you need to post every day if you want to grow on Instagram you need to post every single day and that is it.',
+    'So the first thing you want to do is open the app and tap on the plus sign and the next thing you want to do is open the app and tap on settings there.']) assert.equal(stays(flat(s)), s);
+});
+test('the same thing covered twice: it asks which one to keep, and leaves lists and recaps alone', () => {
+  const ask = s => { const W = twice(flat(s)), i = W.findIndex(w => w.ask); return i < 0 ? null : [W[i].w, W[W[i].ask[0] + 1].w, W[W[i].ask[1]].w]; };
+  assert.deepEqual(ask("Here's a quick one. So to clean up your inbox open Gmail and search for the word unsubscribe. Select every email and click archive. Then make a label for clients and set a filter so it goes there. Okay so here I am in my inbox. I'm going to go to the search bar and type unsubscribe. Then I select all of these emails and hit archive. And now I make a new label and call it clients, and I set up a filter so they go there on their own. Follow me for more."), ['So', 'Okay', 'own.']);
+  assert.equal(ask('Today I will show you how to batch ten videos in one hour. First write ten hooks in your notes app. Then set up your light and your phone by a window. Film all ten hooks in a row without stopping. Then change your shirt and film the rest. So to recap, write your hooks, set up your light, film everything in a row, and change your shirt. That is how you batch ten videos.'), null);
+  assert.equal(ask('If you want to grow on Instagram you need to post carousels and talk in your stories every day. Your followers want to see your face. If you want to grow on TikTok you need to post short videos and jump on trends every day. New people want to see quick value. Both work, but pick one and stay with it for ninety days.'), null);
+});
+test('pictures can be resized, turned and cropped, and old drafts look the same', () => {
+  const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) < 1e-6, a + ' is not ' + b)), m = { w: 1000, h: 500 }, p = { x: .5, y: .5 };
+  near(box(p, m, 1080, 1920), [324, 852, 432, 216]); near(part(p, 1000, 500, 432, 216), [0, 0, 1000, 500]);
+  near(box({ ...p, z: 1 }, m, 1080, 1920), [0, 690, 1080, 540]);
+  const tall = box({ ...p, z: 1 }, { w: 500, h: 1300 }, 1080, 1920); assert.ok(tall[3] <= 1920.01 && tall[2] < 1080);
+  p.c = [0, 0, .5, 1];                                                      // the left half, then turned: it's the top half now
+  turn(p); near(p.c, [0, 0, 1, .5]); near(part(p, 1000, 500, 432, 432), [0, 0, 500, 500]);
+  turn(p); near(part(p, 1000, 500, 432, 432), [0, 0, 500, 500]); turn(p); near(part(p, 1000, 500, 432, 432), [0, 0, 500, 500]);
+  turn(p); near(p.c, [0, 0, .5, 1]); assert.equal(p.r, 0);
+  near(pullCrop([0, 0, 1, 1], 2, [-.25, -2]), [0, 0, .75, .08]); near(pullCrop([.2, .2, .5, .5], -1, [.9, -.9]), [.5, 0, .5, .5]);
 });
