@@ -78,6 +78,15 @@ function lcs(a, b) {
   return p[b.length];
 }
 
+/** Which words of a come back in b, in order: [place in a, place in b]. */
+function pairUp(a, b) {
+  const L = Array.from({ length: a.length + 1 }, () => new Uint8Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = same(a[i], b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; for (let i = 0, j = 0; i < a.length && j < b.length;) if (same(a[i], b[j])) out.push([i++, j++]); else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  return out;
+}
+
+const OPENS = /^(i|i'm|i'll|i've|you|you're|we|we're|they|he|she|it|it's|this|these|here|here's|so|and|but|okay|if|when|the|my|your|most|do|did|are|what|how|there|there's|let|let's|today|in|one)$/, NOT = /^(no|not|never|nobody|nothing|none|without|stop)$|n't$/;
 const SMALL = /^(and|so|but|or|if|for|from|like|just|because|cause|then|that|the|a|an|to|in|on|of|is|are|was|you|i|we|they|it|you're|i'm|we're|they're|it's|well|okay|yeah|no)$/;
 const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
 const OOPS = /^(oops|sorry|wait|wait no|no wait|ugh|shoot|dang it|okay sorry|sorry okay|hold on)$/;
@@ -155,6 +164,20 @@ export function findMistakes(words) {
       drop(ends(from) ? from : j, e);
     }
     if (changed) continue;
+
+    // "I bet you didn't know you can swap your background for a different I'm going to bet that you didn't know you can swap your background
+    // so that...": dropped near its end and started over in one breath, so it was written down as one line
+    let run = null;
+    for (let j = 9; j < n - 6; j++) if (!ends(j) && OPENS.test(t[j])) for (let i = j - 9; i >= Math.max(0, j - 32); i--) {
+      if (!ends(i) && gap(i) < .25) continue;
+      const A = t.slice(i, j), B = t.slice(j, j + Math.ceil(A.length * 1.35) + 2), at = pairUp(A, B), last = at.length ? at[at.length - 1][0] : -1, end = at.length ? at[at.length - 1][1] : 0, hit = at.length / A.length;
+      if (hit < .7 || B.length < A.length || A.length - 1 - last > 3 || A.some(w => NOT.test(w)) !== B.slice(0, end + 1).some(w => NOT.test(w))) continue;
+      // two lines built the same way on purpose differ in the middle ("...on TikTok you need... on Instagram you need..."), a restart only at its ends
+      const inA = new Set(at.map(x => x[0])), inB = new Set(at.map(x => x[1])), odd = (T, used, from, to) => T.some((w, x) => x >= from && x < to && !used.has(x) && !SMALL.test(w) && !/^(my|your|our|his|her|their|this|these|those|really|actually|can|could|will|would|going|do|did|have|has|be)$/.test(w));
+      if (odd(A, inA, 3, last) || odd(B, inB, 0, end)) continue;
+      if (!run || hit > run.hit) run = { hit, i, j };
+    }
+    if (run) { drop(run.i, run.j); continue; }
 
     // A line said again. Nearly all of the first take has to come back in the next one, so
     // "You don't have to do X. You don't have to do Y." is left alone. A take that was

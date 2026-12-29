@@ -83,6 +83,16 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
     step((done += e - s) / all);
   }
   words = C.tighten(words, env);
+  // Talking it wrote no words for (it skips a line said twice now and then): listen to just that bit once more.
+  const unheard = () => C.missed(env, words.map(w => ({ ...w, e: Math.min(w.e, w.s + .3 + .1 * w.w.length) })));
+  for (const [s, e] of unheard().filter(([s, e]) => e - s > .45 && !C.isHum(pcm, 16000, s, e)).slice(0, 20)) {
+    const from = Math.max(0, s - 1), more = C.tighten((await ask(pcm.slice(Math.floor(from * 16000), Math.floor((e + .6) * 16000)))).map(w => ({ w: w.w, s: from + w.s, e: from + w.e })), env).filter(w => mid(w) > s - .05 && mid(w) < e + .05);
+    const extra = more.filter(w => !words.some(x => w.s < Math.min(x.e, x.s + .3 + .1 * x.w.length) - .06 && w.e > x.s + .06 || Math.abs(w.s - x.s) < .25 && C.norm(w.w) === C.norm(x.w)));
+    // Only what's also said right before or after: in music and noise it hears words that nobody said.
+    const by = words.filter(w => w.s > s - 6 && w.s < e + 6).map(w => C.norm(w.w)), again = extra.filter(w => by.some(b => C.same(b, C.norm(w.w)))).length;
+    if (extra.length > 1 && again >= extra.length / 2) words.push(...extra);
+  }
+  words.sort((a, b) => a.s - b.s);
   // A flat hum it wrote nothing for is an "um", if a closer listen finds no word in it either.
   const odd = C.missed(env, words);
   for (const [s, e] of odd.filter(([s, e]) => C.isHum(pcm, 16000, s, e)).slice(0, 12))

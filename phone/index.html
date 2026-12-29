@@ -87,7 +87,11 @@
     </div>
 
     <div data-panel="pics">
-      <label class="add"><input type="file" id="picFile" accept="image/*,video/*" multiple>Add a picture or video here</label>
+      <div id="picForm" hidden>
+        <label class="size"><span>Size</span><input type="range" id="picSize" min="12" max="100" step="1" aria-label="Size"></label>
+        <div class="seg"><button id="picTurn" type="button">Rotate</button><button id="picCrop" type="button">Crop</button></div>
+      </div>
+      <label class="add" id="picAdd"><input type="file" id="picFile" accept="image/*,video/*" multiple>Add a picture or video here</label>
       <p class="hint" id="picHint"></p>
     </div>
 
