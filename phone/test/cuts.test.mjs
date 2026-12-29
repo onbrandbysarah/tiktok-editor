@@ -164,3 +164,15 @@ test('a line said again in other words: the first try goes, or it asks', async (
   const L = [{ t: ['my', 'boss', 'was', 'surprised', 'when', 'i', 'told', 'him', 'that'], full: true, text: 'x.' }, { t: ['i', 'told', 'my', 'boss', 'and', 'he', 'was', 'shocked', 'too'], full: true, text: 'y.' }];
   assert.deepEqual([.9, .7, .5].map(x => verdict(L, x)), ['yes', 'maybe', null]);
 });
+test('a faint noise in a long silence goes, also when it was taken for words, and a line filmed again counts', () => {
+  const level = t => (t >= .5 && t < 1.9) || (t >= 9 && t < 10.5) ? .2 : t >= 5.2 && t < 5.5 || t >= 5.64 && t < 5.95 ? .04 : .001;
+  const e = C.envelope(Float32Array.from({ length: 11 * RATE }, (_, i) => level(i / RATE) * Math.sin(i * .2)), RATE);
+  assert.deepEqual(C.bumps(e).length, 1);
+  assert.ok(C.total(C.keeps(C.allCuts(e, [{ w: 'Hi.', s: .5, e: 1.9 }, { w: 'order', s: 5.2, e: 5.9, off: 'noise' }, { w: 'there', s: 9, e: 10.5 }], e.dur), e.dur)) < 3.4);
+  const quiet = (a, gap, b) => { const x = say(a), y = say(b), o = x.at(-1).e + gap; return C.findMistakes([...x, ...y.map(w => ({ ...w, s: w.s + o, e: w.e + o }))]).filter(w => !w.off).map(w => w.w).join(' '); };
+  assert.equal(quiet('I got my book bag.', 6, 'I got my bag. Ready to go'), 'I got my bag. Ready to go');
+  assert.equal(quiet('I got my book bag.', .5, 'I got my bag. Ready to go'), 'I got my book bag. I got my bag. Ready to go');
+});
+test('the final video is as smooth as what was filmed, also when the phone switched halfway', () => {
+  assert.deepEqual([24, 29.98, 60, 40, 31.2, 59, 20].map(C.smoothness), [24, 30, 60, 60, 30, 60, 20]);
+});

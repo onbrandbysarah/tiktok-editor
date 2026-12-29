@@ -92,8 +92,8 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
 
 /** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
 export function mark(env, heard) {
-  const words = heard.flatMap(h => h.words.map(w => ({ ...w, s: w.s + h.off, e: w.e + h.off }))), bumps = C.bumps(env);
-  for (const w of words) if (bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1)) w.off = 'noise';                              // it can hear a "that" in a bumped phone
+  const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => ({ ...w, s: w.s + h.off, e: w.e + h.off })));
+  const words = said.filter(w => !bumps.some(([s, e]) => mid(w) > s - .1 && mid(w) < e + .1));      // it can hear a "that" in a bumped phone
   return C.findMistakes(tidyNumbers(words));
 }
 /** Then exactly where to cut. pcm = all the sound. */

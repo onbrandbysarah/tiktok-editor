@@ -168,6 +168,9 @@ export function findMistakes(words) {
       if (ends(j) && !ends(i) && m < 6) continue;                             // "...the better you get. The better you get..."
       if (ends(j) && ends(j + m) && m > 4 && !starts.some(x => x > j && x < j + m) && !B.some(x => same(x, t[j - 1]))) continue;      // "...on day one. ...on day two."
       if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85)) { drop(i, j); break outer; }
+      // "I got my book bag." (a long silence) "I got my bag": filmed again, give or take a word
+      const f = starts.find(x => x > j) ?? n, D = t.slice(j, f), least = Math.min(m, D.length);
+      if (gap(j) > 1.5 && least >= 4 && Math.abs(m - D.length) <= 1 && same(t[i + 2], t[j + 2]) && lcs(A, D) === least) { drop(i, j); break outer; }
       // the other way round: a full take, then only the start of it again before moving on
       const e = starts.find(x => x > j) ?? n, C = t.slice(j, e), c = C.length;
       if (c >= 2 && c < m * .75 && e < n && !ends(e) && gap(e) > .4 && lcs(C, A.slice(0, c + 2)) === c) { drop(j, e); break outer; }
@@ -189,13 +192,14 @@ export function missed(env, words) {
   return out.filter(x => x.n >= 14).map(x => [r3(x.a * HOP), r3(x.b * HOP)]);
 }
 
-/** Short, soft noises with silence on both sides: a bumped phone, a chair, a sniff. Never a word: those are louder. */
+/** Soft noises with silence on both sides: a bumped phone, a chair, a bag being picked up. Never a word: those are louder. */
 export function bumps(env) {
-  const P = pauses(env), out = [];
-  for (let i = -1; i < P.length; i++) {
-    const s = P[i]?.[1] ?? 0, e = P[i + 1]?.[0] ?? env.dur, still = p => !p || p[1] - p[0] > .4;
-    if (e - s < .03 || e - s > .6 || !still(P[i]) || !still(P[i + 1])) continue;
-    if (Math.max(...env.db.subarray(Math.round(s / HOP), Math.round(e / HOP))) < env.voice + 9) out.push([s, e]);
+  const P = [[-9, 0], ...pauses(env), [env.dur, env.dur + 9]].filter(p => p[1] - p[0] > .4), out = [];      // the real silences: tiny gaps inside a noise don't count
+  for (let i = 1; i < P.length; i++) {
+    const s = Math.max(0, P[i - 1][1]), e = Math.min(env.dur, P[i][0]);
+    if (e - s < .03 || e - s > 3) continue;
+    // the longer it lasts, the softer it has to be
+    if (Math.max(...env.db.subarray(Math.round(s / HOP), Math.round(e / HOP))) < env.voice + (e - s > .6 ? 6 : 9)) out.push([s, e]);
   }
   return out;
 }
@@ -331,6 +335,10 @@ export function captionChunks(words, K, fixes = {}, one = false) {
     text: (g[0] in fixes ? fixes[g[0]] : g.map(j => words[j].w).join(' ')).replace(/[.,;:]+$/, '').trim(),
   }));
 }
+
+/** Frames a second for the final video, from the average of what they filmed. A phone often drops from 60 to 30 for a while in
+ * a darker room, so the average can be anything: then it's 60 if a good part was filmed that way, else 30. */
+export const smoothness = avg => { const f = [24, 25, 30, 50, 60].find(x => Math.abs(avg / x - 1) < .02); return f || (avg > 36 ? 60 : avg > 27 ? 30 : avg); };
 
 /**
  * How to make the final video: [frames a second, bits a second], best first.
