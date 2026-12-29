@@ -945,7 +945,7 @@ const page = (() => { try { return parent.document && parent; } catch { return w
 const isApp = page.navigator.standalone || page.matchMedia('(display-mode: standalone)').matches;
 document.body.classList.toggle('app', isApp); $('homeTip').hidden = isApp || !apple;
 {
-  const d = page.document, icon = new URL('icon.png', import.meta.url).href, here = page.location.origin + page.location.pathname, name = 'TikTok Editor';
+  const d = page.document, icon = new URL('icon.png?2', import.meta.url).href, here = page.location.origin + page.location.pathname, name = 'Video Editor';
   d.querySelectorAll('link[rel~="apple-touch-icon"],link[rel="apple-touch-icon-precomposed"],link[rel=manifest],meta[name="apple-mobile-web-app-title"]').forEach(x => x.remove());
   const add = (tag, o) => { const e = d.createElement(tag); for (const k in o) e.setAttribute(k, o[k]); d.head.append(e); };
   add('link', { rel: 'apple-touch-icon', href: icon }); add('meta', { name: 'apple-mobile-web-app-title', content: name }); add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }); add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
