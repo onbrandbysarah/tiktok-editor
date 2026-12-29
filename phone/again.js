@@ -1,6 +1,6 @@
 // Finds a line that was said again in different words, by comparing what the lines mean. The meaning comes from a small free
 // model on the phone (all-MiniLM-L6-v2, Apache 2.0). No page code in here, so it can be tested on its own.
-import { norm, same } from './cuts.js';
+import { norm, same, restarts, findMistakes } from './cuts.js';
 
 const LITTLE = /^(a|an|the|and|so|but|or|if|for|from|like|just|because|cause|then|that|this|these|to|in|on|of|at|with|is|are|was|were|be|am|you|i|we|they|he|she|it|my|your|our|their|his|her|its|you're|i'm|we're|they're|it's|i'll|you'll|do|does|did|have|has|had|gonna|going|can|will|would|really|very|well|okay|now|here|there|what|when|how|not|don't)$/;
 const HANGS = /^(a|an|the|and|so|but|or|if|for|from|like|because|cause|to|in|of|at|with|is|are|was|were|my|your|our|their|his|its|you're|i'm|we're|they're|it's|i|we|they|he|she|gonna|can|will|would|than|very|as|into|about)$/;
@@ -57,8 +57,17 @@ export function verdict([a, b], alike) {
  * Marks the first try of a line that was said again in other words: off = 'again'. One it isn't sure about gets ask = its last word.
  * mean(texts) gives back one list of numbers per text, for what it means.
  */
-export async function sayAgain(words, mean) {
-  const W = words.map(w => ({ ...w })), known = new Map();
+export async function sayAgain(words, mean, ended = null) {
+  const known = new Map(); let W = words.map(w => ({ ...w }));
+  // stopped and started over: the first try goes when it isn't a finished line
+  for (let round = 0; ended && round < 6; round++) {
+    const R = restarts(W); if (!R.length) break;
+    // asked twice: before what they said next, and before a line that has nothing to do with it
+    const sure = await ended([...R.map(x => [x.a, x.b]), ...R.map(x => [x.a, 'this is so good'])]), next = sure.slice(0, R.length), alone = sure.slice(R.length), cut = R.filter((x, i) => next[i] < .0015 || next[i] < (x.full ? .02 : .04) && alone[i] < .025);
+    if (!cut.length) break;
+    for (const { from, to } of cut) for (let i = from; i < to; i++) W[i].off ||= 'again';
+    W = findMistakes(W);
+  }
   for (let round = 0; round < 12; round++) {
     const P = pairs(W), need = [...new Set(P.flat().map(l => l.text))].filter(t => !known.has(t));
     if (need.length) (await mean(need)).forEach((v, i) => known.set(need[i], v));
@@ -104,6 +113,29 @@ export function twice(words) {
     W[i].ask = [on[b - 1], j, 1];
   }
   return W;
+}
+
+/**
+ * How sure a small language model is that a line can end where someone stopped (ALBERT base v2, Apache 2.0): it fills in the gap between the two tries,
+ * and this is how often it would put a full stop or a comma there. pieces = its word pieces, [[text, score], ...].
+ */
+export function endings(ort, net, pieces) {
+  const at = new Map(pieces.map(([p, score], i) => [p, [i, score]])), STOPS = ['.', '?', '!', ';', '▁.', '▁?'].flatMap(p => at.has(p) ? [at.get(p)[0]] : []), CLS = at.get('[CLS]')[0], SEP = at.get('[SEP]')[0], GAP = at.get('[MASK]')[0], COMMA = at.get(',')[0], UNK = at.get('<unk>')[0];
+  const split = word => {                                    // the likeliest way to spell it with the pieces it knows
+    const s = '▁' + word, best = [[0, -1, 0]];
+    for (let e = 1; e <= s.length; e++) { best[e] = [-1e9, e - 1, UNK]; for (let b = Math.max(0, e - 16); b < e; b++) { const p = at.get(s.slice(b, e)), v = best[b][0] + (p ? p[1] : e - b === 1 ? -30 : -1e9); if (v > best[e][0]) best[e] = [v, b, p ? p[0] : UNK]; } }
+    const out = []; for (let e = s.length; e > 0; e = best[e][1]) out.unshift(best[e][2]); return out;
+  };
+  return async pairs => {
+    const out = [];
+    for (const [a, b] of pairs) {
+      const A = a.split(' ').slice(-30).flatMap(split), ids = [CLS, ...A, GAP, ...b.split(' ').slice(0, 30).flatMap(split), at.get('.')[0], SEP], n = ids.length, of = f => new ort.Tensor('int64', BigInt64Array.from(ids, f), [1, n]);
+      const { logits } = await net.run({ input_ids: of(x => BigInt(x)), attention_mask: of(() => 1n), token_type_ids: of(() => 0n) }), V = logits.dims[2], row = logits.data.subarray((A.length + 1) * V, (A.length + 2) * V);
+      let top = -1e9; for (const v of row) if (v > top) top = v; let all = 0, stop = 0; for (let i = 0; i < V; i++) all += Math.exp(row[i] - top); for (const i of STOPS) stop += Math.exp(row[i] - top);
+      const comma = Math.exp(row[COMMA] - top); out.push((stop + comma) / all);
+    }
+    return out;
+  };
 }
 
 /** The model itself. ort = the engine, net = the model, vocab = its word pieces with their numbers. */

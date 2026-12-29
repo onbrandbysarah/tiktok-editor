@@ -279,11 +279,12 @@ function startWorker() {
 }
 const sensing = new Map(); let sensed = 0;
 /** What each line means, from the phone's own small model. Never holds the video up for long. */
-const mean = texts => new Promise((res, rej) => {
+const askModel = type => texts => new Promise((res, rej) => {
   if (!worker) return rej(new Error('no worker'));
-  const id = ++sensed, t = setTimeout(() => { sensing.delete(id); rej(new Error('too slow')); }, 30000);
-  sensing.set(id, v => { clearTimeout(t); v ? res(v) : rej(new Error('no model')); }); worker.postMessage({ type: 'mean', id, texts });
+  const id = ++sensed, t = setTimeout(() => { sensing.delete(id); rej(new Error('too slow')); }, 40000);
+  sensing.set(id, v => { clearTimeout(t); v ? res(v) : rej(new Error('no model')); }); worker.postMessage({ type, id, texts });
 });
+const mean = askModel('mean'), ended = pairs => askModel('ended')(pairs).catch(() => pairs.map(() => 1));      // 1 = the line is fine as it is
 const waits = new Map(); let asks = 0;                      // takes being listened to right now
 function giveUp(why) { crashMark(false); waits.forEach(w => w.rej(new Error(why))); waits.clear(); }
 function listenTo({ mono, env }, x) {
@@ -304,7 +305,7 @@ async function hearing(ears, again = false) {
     if (V !== v || me !== job) return;
     const mono = new Float32Array(Math.round(V.dur * 16000)); for (const [i, x] of ears.entries()) mono.set((await x.opened).mono, Math.round(V.parts[i].off * 16000));
     const takes = all.map((h, i) => ({ ...h, off: V.parts[i].off })); let marked = mark(V.env, takes);
-    try { crashMark(true); marked = await sayAgain(marked, mean); } catch (e) { console.warn(e); } finally { crashMark(false); }      // without it, only the repeats go
+    try { crashMark(true); marked = await sayAgain(marked, mean, ended); } catch (e) { console.warn(e); } finally { crashMark(false); }      // without it, only the repeats go
     marked = twice(marked);
     if (V !== v || me !== job) return;
     whenFree(() => {
@@ -819,7 +820,21 @@ const waiting = () => heard === 'failed' ? 'I couldn\'t get the words this time.
 
 /** Lines that may have been said twice in other words, still waiting for a yes or no. */
 const unsure = () => heard !== 'yes' ? [] : words.flatMap((w, i) => w.ask && !live[i].off && live.slice(w.ask[0] + 1, w.ask[1] + 1).some(x => !x.off) ? [i] : []);
+/** Lines cut as a mistake or an earlier try, as [first word, last word]. */
+const cutLines = () => { const out = []; live.forEach((w, i) => { if (!w.off || w.off === 'you') return; const last = out.at(-1); if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); }); return out.filter(([a, b]) => b - a > 1 && live.slice(a, b + 1).some(w => w.off !== 'filler')); };
+let cutsOpen = false;
+function drawCuts() {
+  const L = heard === 'yes' ? cutLines() : [], box = $('cutList'); box.hidden = !L.length; box.open = cutsOpen;
+  $('cutSum').textContent = `I cut ${L.length} line${L.length > 1 ? 's' : ''} you started over or said twice`;
+  $('cutRows').replaceChildren(...L.map(([a, b]) => {
+    const t = live.slice(a, b + 1).map(w => w.w), row = el('div'), back = el('button', { textContent: 'Put it back', type: 'button' });
+    back.onclick = () => { stop(); selWord = [a, b]; $('wcut').onclick(); };
+    row.append(el('p', { textContent: '"' + (t.length > 20 ? t.slice(0, 12).join(' ') + ' ... ' + t.slice(-5).join(' ') : t.join(' ')) + '"' }), back); return row;
+  }));
+}
+$('cutList').ontoggle = () => { cutsOpen = $('cutList').open; };
 function drawWords() {
+  drawCuts();
   const box = $('words'); box.textContent = '';
   $('wordsHint').textContent = heard !== 'yes' ? waiting() : live.length ? 'Crossed-out words are cut. Tap a word, then drag the orange ends to pick more.' : 'I didn\'t hear any words in this video.';
   $('twice').replaceChildren(...unsure().map(i => {
