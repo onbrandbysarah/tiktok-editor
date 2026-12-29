@@ -119,6 +119,7 @@ const SPELT = { "'re": 'are', "'ll": 'will', "'ve": 'have', "'d": 'would', "'m":
 /** "you're" as "you are", to compare. */
 const spell = w => { const m = w.match(/^(.+?)('re|'ll|'ve|'d|'m|n't|'s)$/); return m ? [m[1], SPELT[m[2]]] : [w]; };
 const dangles = (a, b) => NEEDS.test(a) && AFRESH.test(b) || TO.test(a) && NOTTO.test(b) || WHO.test(a) && NOTWHO.test(b);
+const TWICE = /^(very|really|so|super|way|much|many|more|long|far|big|little|no|never|yes|yeah|yep|okay|ok|please|bye|hey|ha|blah|go|now|wait|had|hundred|thousand|zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)$/;
 const SMALL = /^(and|so|but|or|if|for|from|like|just|because|cause|then|that|the|a|an|to|in|on|of|is|are|was|you|i|we|they|it|you're|i'm|we're|they're|it's|well|okay|yeah|no)$/;
 const REDO = /^((sorry|wait|okay|ok|oops|ugh|no) )*(let me |i'll |i will |i'm gonna |can i )?(start (that )?over|start again|try (that|it|this) again|redo (that|it|this)|do (that|it) again|say (that|it) again|scratch that|cut that( out)?)$/;
 const OOPS = /^(oops|sorry|wait|wait no|no wait|ugh|shoot|dang it|okay sorry|sorry okay|hold on)$/;
@@ -157,7 +158,11 @@ export function findMistakes(words) {
     if (changed) continue;
 
     // "the, the", "I, I"
-    for (let i = 0; i < n - 1 && !changed; i++) if (t[i] === t[i + 1] && /^(a|an|the|i|i'm|we|to|and|my|your|of|if|but|so)$/.test(t[i])) drop(i, i + 1);
+    // "business, business, business": any word said again right away. "Really, really" and "I love it. It works" stay.
+    for (let i = 0; i < n - 1 && !changed; i++) {
+      const a = t[i], b = t[i + 1], half = a.length > 4 && b.length > 4 && same(a, b);
+      if (a && (a === b || half) && !TWICE.test(a) && !/\d/.test(a + b) && (!ends(i + 1) || t[i + 2] === b)) drop(i, i + 1);
+    }
     if (changed) continue;
 
     // "...is a test, this is a test": the start of the first try is lost, or one word is swapped for another
@@ -297,13 +302,15 @@ export function bumps(env) {
   return out;
 }
 
+/** How far the voice stands out from the room, in dB. Under about 32 there's music or noise behind it. */
+export const spread = env => { const s = Float32Array.from(env.db).sort(); return pct(s, .9) - pct(s, .05); };
 /** All cuts merged into clean [start, end] pairs. words[].off are the words to leave out. */
 export function allCuts(env, words, dur) {
   const cuts = [], P = pauses(env);
   const loud = t => env.db[Math.floor(t / HOP)] > env.voice;
   const real = w => w.e - w.s < 1.2;                       // a longer "word" is a timing glitch over a silence
   // A tiny pause in the middle of a sentence is how people talk: cutting those is what makes a video choppy.
-  const beat = (s, e) => e - s < .28 && s > .001 && e < dur - .001 && !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');
+  const beat = (s, e) => e - s < .2 && s > .001 && e < dur - .001 && !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');
   for (const [s, e] of bumps(env)) if (!words.some(w => !w.off && w.s < e && w.e > s)) cuts.push([Math.max(0, s - .04), e + .04]);
   for (const [s, e] of P) {
     if (beat(s, e)) continue;
@@ -328,6 +335,16 @@ export function allCuts(env, words, dur) {
       e -= .06;
       if (e - s >= .12 && !beat(s, e)) cuts.push([s, e]);
     }
+  }
+  // Music or a noisy room never gets quiet enough: then go by the words alone, with more room at each side.
+  // A word before a pause is often written down as lasting right through it, so its length says when it really ended.
+  // A second or more was listened to again (see hear.js): if that didn't clear it, there may be talking in it, so it stays.
+  if (spread(env) < 32) {
+    if (kept[0]?.s > .4 && kept[0].s < 1 && !cuts.some(c => c[0] < .01)) cuts.push([0, kept[0].s - .14]);
+    kept.forEach((a, i) => {
+      const s = Math.min(a.e, a.s + .2 + .06 * a.w.replace(/\d/g, 'nine').length) + .12, to = kept[i + 1] ? kept[i + 1].s - .14 : dur, c = cuts.filter(c => c[1] > s && c[0] < to).sort((x, y) => x[0] - y[0])[0];
+      const e = c ? c[0] : to; if (e - s > (c ? .05 : .15) && e - s < .9) cuts.push([s, e + (c ? .01 : 0)]);
+    });
   }
   return merge(cuts, dur, kept);
 }
