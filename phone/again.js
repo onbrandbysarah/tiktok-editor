@@ -33,7 +33,7 @@ export function pairs(words) {
 }
 const common = (a, b) => { let p = new Array(b.length + 1).fill(0); for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; } return p[b.length]; };
 
-/** "I also need the post production. I also need the editing interface to be so much simpler.": the same opening, a word or two, then the same opening again and a much longer ending. People say this on purpose too ("This is for the moms. This is for the women who..."), so it's only ever a question. */
+/** "I also need the post production. I also need the editing interface to be so much simpler.": the same opening, a word or two, then the same opening again and a much longer ending. People say this on purpose too ("This is for the moms. This is for the women who..."), so the person is asked. */
 const opening = (A, B) => { let m = 0; while (m < A.length && m < B.length && same(A[m], B[m])) m++; return m; };
 export const startedOver = (A, B) => { const m = opening(A, B), rest = A.length - m; return m > 3 && rest > 0 && rest < 3 && B.length - m > 2 * rest + 1 && !A.some(w => NOT.test(w)); };
 
@@ -53,31 +53,39 @@ export function verdict([a, b], alike) {
   return alike > .84 - .06 * long ? 'yes' : alike > .74 - .1 * long ? 'maybe' : null;
 }
 
+/** "I love the colors, I love the fonts, I love how easy it is": the same opening three times is a list. */
+const listed = (W, { from, to }) => { const t = W.slice(Math.max(0, from - 24), to + 24).filter(w => !w.off).map(w => norm(w.w)), [a, b] = W.slice(from, to).filter(w => !w.off).map(w => norm(w.w)); return t.filter((w, i) => w === a && t[i + 1] === b).length > 2; };
+
 /**
- * Marks the first try of a line that was said again in other words: off = 'again'. One it isn't sure about gets ask = its last word.
+ * Marks the first try of a line that was said again in other words: off = 'again', or 'maybe' when it could be on purpose. The person is asked about both.
  * mean(texts) gives back one list of numbers per text, for what it means.
  */
 export async function sayAgain(words, mean, ended = null) {
   const known = new Map(); let W = words.map(w => ({ ...w }));
   // stopped and started over: the first try goes when it isn't a finished line
-  for (let round = 0; ended && round < 6; round++) {
+  for (let round = 0; ended && round < 12; round++) {
     const R = restarts(W); if (!R.length) break;
     // asked twice: before what they said next, and before a line that has nothing to do with it
     const sure = await ended([...R.map(x => [x.a, x.b]), ...R.map(x => [x.a, 'this is so good'])]), next = sure.slice(0, R.length), alone = sure.slice(R.length), cut = R.filter((x, i) => next[i] < .0015 || next[i] < (x.full ? .02 : .04) && alone[i] < .025);
-    if (!cut.length) break;
+    // less sure: it goes too, and the person is asked if they meant to say it twice
+    const may = cut.length ? [] : R.filter((x, i) => !x.full && x.alike && !listed(W, x) && (next[i] < .2 && alone[i] < .025 || next[i] < .06 && alone[i] < .09 || x.whole));
+    if (!cut.length && !may.length) break;
     for (const { from, to } of cut) for (let i = from; i < to; i++) W[i].off ||= 'again';
+    for (const { from, to } of may.slice(0, 1)) for (let i = from; i < to; i++) W[i].off ||= 'maybe';
     W = findMistakes(W);
   }
   for (let round = 0; round < 12; round++) {
     const P = pairs(W), need = [...new Set(P.flat().map(l => l.text))].filter(t => !known.has(t));
     if (need.length) (await mean(need)).forEach((v, i) => known.set(need[i], v));
     const L = said(W), inList = ([a, b]) => { const i = L.findIndex(l => l.from === a.from), j = L.findIndex(l => l.to === b.to); return [L[i - 1], L[j + 1]].some(l => l && opening(l.t, b.t) > 2); };      // three in a row is a list
-    const all = P.map(p => { const [x, y] = p.map(l => known.get(l.text)); const alike = x.reduce((s, v, i) => s + v * y[i], 0); return { p, alike, is: verdict(p, alike) }; }).filter(x => x.is && !(x.alike < .74 && startedOver(x.p[0].t, x.p[1].t) && inList(x.p))).sort((a, b) => b.alike - a.alike);
+    const all = P.map(p => { const [x, y] = p.map(l => known.get(l.text)); const alike = x.reduce((s, v, i) => s + v * y[i], 0); return { p, alike, is: verdict(p, alike) }; }).filter(x => x.is && !(x.is === 'maybe' && inList(x.p))).sort((a, b) => b.alike - a.alike);
     const sure = all.find(x => x.is === 'yes');
     if (sure) { const [a, b] = sure.p; for (let i = a.from; i < b.from; i++) W[i].off ||= 'again'; continue; }
-    const taken = [];
-    for (const { p: [a, b] } of all) if (!taken.some(([s, e]) => a.from <= e && b.to >= s)) { taken.push([a.from, b.to]); W[a.from].ask = [b.from - 1, b.to]; }
-    break;
+    if (all[0]) { const [a, b] = all[0].p; for (let i = a.from; i < b.from; i++) W[i].off ||= 'maybe'; continue; }
+    // the very same line, with one or two others in between
+    const back = L.find((a, i) => a.full && a.t.length > 4 && [L[i + 2], L[i + 3]].some(b => b && Math.abs(a.t.length - b.t.length) < 2 && common(a.t, b.t) >= Math.max(a.t.length, b.t.length) - (a.t.length > 7 ? 1 : 0)));
+    if (!back) break;
+    for (let i = back.from; i <= back.to; i++) W[i].off ||= 'maybe';
   }
   return W;
 }
