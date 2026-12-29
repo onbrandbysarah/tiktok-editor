@@ -135,6 +135,16 @@
   if (!window.VideoEncoder) document.getElementById('gateBad').textContent = oldPhone;
 </script>
 <script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.min.mjs"}}</script>
-<script type="module" src="app.js" onerror="document.getElementById('gateBad').textContent='This page didn\'t load all the way. Check your internet and refresh.'"></script>
+<script>
+  // the file host sometimes refuses for a moment, mostly right after an update: try again a few times before asking the person to
+  function loadAgain() {
+    var bad = document.getElementById('gateBad'), n = 9;
+    try { n = +(sessionStorage.getItem('tte-tries') || 0); sessionStorage.setItem('tte-tries', n + 1); } catch (e) {}
+    if (n < 3) { bad.textContent = 'Still loading. One moment...'; setTimeout(function () { try { parent.location.reload(); } catch (e) { location.reload(); } }, 2000 + 2000 * n); return; }
+    try { sessionStorage.removeItem('tte-tries'); } catch (e) {}
+    document.querySelector('#gate .go').textContent = 'Open my editor'; bad.textContent = "This page didn't load all the way. Check your internet and refresh.";
+  }
+</script>
+<script type="module" src="app.js" onerror="loadAgain()"></script>
 </body>
 </html>

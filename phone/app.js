@@ -975,4 +975,5 @@ $('gate').onsubmit = async e => {
   $('pw').blur(); unlock();
 };
 try { if (localStorage.getItem(KEY) === PASS) unlock(); } catch {}
+try { sessionStorage.removeItem('tte-tries'); } catch {}
 if ($('gate').early) $('gate').requestSubmit();      // the button was tapped before all of this had loaded
