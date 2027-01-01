@@ -50,6 +50,8 @@ export function verdict([a, b], alike) {
   if (!quit && !(alike > .89 && n > 7) && n <= 9 && over >= .5 && Math.abs(A.length - B.length) < 3) return null;                     // "My son loves it. My daughter loves it."
   const long = Math.min(1, (n - 4) / 4);                     // very short lines are often said again on purpose
   if (quit) return alike > .56 ? 'yes' : alike > .48 ? 'maybe' : null;
+  const mine = big(A), yours = big(B), shared = mine.filter(w => yours.some(x => same(x, w))).length / Math.max(1, Math.min(mine.length, yours.length));
+  if (a.full && alike < .8 && shared < .3) return alike > .84 - .06 * long ? 'maybe' : null;      // two finished lines about the same subject, in other words
   return alike > .84 - .06 * long ? 'yes' : alike > .74 - .1 * long ? 'maybe' : null;
 }
 

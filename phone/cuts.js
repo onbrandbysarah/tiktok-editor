@@ -30,7 +30,7 @@ export function joinEnvelopes(list) {
 /** Every quiet gap, as [start, end], keeping a hair of room at each side. */
 export function pauses(env, air = 0.02, mingap = 0.12) {
   const { db, dur, quiet } = env, N = db.length, loud = Array.from(db, d => d > quiet);
-  if (!loud.includes(true)) return [];
+  if (!loud.includes(true)) return env.still?.map(x => [...x]) || [];
   // fill dips under 80 ms (inside words), then drop clicks under 70 ms
   let last = -1;
   for (let i = 0; i < N; i++) if (loud[i]) { if (last >= 0 && i - last > 1 && i - last <= 8) loud.fill(true, last, i); last = i; }
@@ -50,8 +50,18 @@ export function pauses(env, air = 0.02, mingap = 0.12) {
     if (e - s >= (lead || tail ? .05 : mingap - 2 * air - .015)) out.push([r3(s), r3(e)]);
     i = j;
   }
-  return out;
+  return env.still ? joined([...out, ...env.still]) : out;      // also where the little model in still.js says nobody talks
 }
+/** A quick "the" or "a" between two tiny pauses is too short to count as loud, but it was heard there: the pause goes around it. */
+export function around(P, env, words) {
+  const top = (s, e) => env.db.subarray(Math.max(0, Math.round(s * 100)), Math.round(e * 100) + 1).reduce((m, d) => Math.max(m, d), -99), on = words.filter(w => !w.off);
+  const all = on.map(w => top(w.s, Math.min(w.e, w.s + .5))).sort((a, b) => a - b), usual = all[all.length >> 1];
+  return P.flatMap(([s, e]) => {
+    const w = s > .001 && e < env.dur - .001 && e - s < .6 && on.find(w => w.e - w.s < .3 && w.s > s + .03 && w.e < e - .03 && top(w.s - .04, w.e) > usual - 6);
+    return w ? [[s, w.s - .06], [w.e + .04, e]].filter(([a, b]) => b - a > .05) : [[s, e]];
+  });
+}
+const joined = list => list.sort((a, b) => a[0] - b[0]).reduce((m, [s, e]) => { const l = m[m.length - 1]; if (l && s <= l[1]) l[1] = Math.max(l[1], e); else m.push([s, e]); return m; }, []);
 
 /** Pull word edges in to where the voice really starts and stops. */
 export function tighten(words, env) {
@@ -306,19 +316,19 @@ export function bumps(env) {
 export const spread = env => { const s = Float32Array.from(env.db).sort(); return pct(s, .9) - pct(s, .05); };
 /** All cuts merged into clean [start, end] pairs. words[].off are the words to leave out. */
 export function allCuts(env, words, dur) {
-  const cuts = [], P = pauses(env);
+  const cuts = [], P = around(pauses(env), env, words);
   const loud = t => env.db[Math.floor(t / HOP)] > env.voice;
   const real = w => w.e - w.s < 1.2;                       // a longer "word" is a timing glitch over a silence
   // A tiny pause in the middle of a sentence is how people talk: cutting those is what makes a video choppy.
   const talk = (s, e) => words.some(w => w.talk && w.talk[0] < e && w.talk[1] > s);      // someone may be talking there, but it's hard to hear
-  const inside = s => !/[.?!]$/.test(words.filter(w => !w.off && w.s < s).pop()?.w || '.');      // in the middle of a sentence
-  const beat = (s, e) => e - s < (talk(s, e) ? .2 : .15) && s > .001 && e < dur - .001 && inside(s);
+  const before = s => words.filter(w => !w.off && w.s < s).pop()?.w || '.', inside = s => !/[.?!,]$/.test(before(s));      // in the middle of a sentence
+  const beat = (s, e) => e - s < (talk(s, e) ? .2 : /,$/.test(before(s)) ? .09 : .13) && s > .001 && e < dur - .001 && !/[.?!]$/.test(before(s));
   for (const [s, e] of bumps(env)) if (!words.some(w => !w.off && w.s < e && w.e > s)) cuts.push([Math.max(0, s - .04), e + .04]);
   for (const [s, e] of P) {
     if (beat(s, e)) continue;
     const mid = (s + e) / 2;
     // a short dip can be part of a word; a real quarter second of quiet never is
-    if (e - s < .25 && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < w.e - .05)) continue;
+    if (e - s < (env.still ? .17 : .25) && s > .001 && e < dur - .001 && words.some(w => !w.off && real(w) && w.s + .05 < mid && mid < (env.still ? Math.min(w.e, w.s + .1 + .06 * w.w.length) : w.e) - .05)) continue;
     cuts.push(s > .001 && e < dur - .001 && inside(s) ? [s + .02, e - .025] : [s, e]);      // a "t" or a "p" needs a hair of quiet before it
   }
   for (const w of words) for (const g of [w.hush, w.after]) if (g) cuts.push(g);      // no talking there, only music or noise (see hear.js)
@@ -341,14 +351,15 @@ export function allCuts(env, words, dur) {
   // Music or a noisy room never gets quiet enough: then go by the words alone, with more room at each side.
   // A word before a pause is often written down as lasting right through it, so its length says when it really ended.
   // A second or more was listened to again (see hear.js): if that didn't clear it, there may be talking in it, so it stays.
-  if (spread(env) < 32) {
+  const guess = !env.still && spread(env) < 32;
+  if (guess) {
     if (kept[0]?.s > .4 && kept[0].s < 1 && !cuts.some(c => c[0] < .01)) cuts.push([0, kept[0].s - .14]);
     kept.forEach((a, i) => {
       const s = Math.min(a.e, a.s + .2 + .06 * a.w.replace(/\d/g, 'nine').length) + .12, to = kept[i + 1] ? kept[i + 1].s - .14 : dur, c = cuts.filter(c => c[1] > s && c[0] < to).sort((x, y) => x[0] - y[0])[0];
       const e = c ? c[0] : to; if (e - s > (c ? .05 : .15) && e - s < .9) cuts.push([s, e + (c ? .01 : 0)]);
     });
   }
-  const out = merge(cuts, dur, kept); if (spread(env) >= 32) return out;
+  const out = merge(cuts, dur, kept); if (!guess) return out;
   const ends = w => Math.min(w.e, w.s + .2 + .06 * w.w.length), gone = words.filter(w => w.off && w.off !== 'filler');
   // a drum beat or a creak left over between two cuts, with no word in it
   for (let i = 1; i < out.length; i++) if (out[i][0] - out[i - 1][1] < .5 && !talk(out[i - 1][1], out[i][0]) && !kept.some(w => w.s < out[i][0] && ends(w) > out[i - 1][1])) { out[i - 1][1] = out[i][1]; out.splice(i--, 1); }
@@ -393,7 +404,7 @@ export function isHum(pcm, rate, s, e) {
   return db.length > 4 && Math.max(...cross) < .13 && Math.sqrt(db.reduce((a, b) => a + (b - m) ** 2, 0) / db.length) < 4;
 }
 
-const MIN_CUT = .1, MIN_KEEP = .3;                        // shorter ones only make the picture jump
+const MIN_CUT = .08, MIN_KEEP = .3;                        // shorter ones only make the picture jump
 export function merge(cuts, dur, kept = []) {
   const m = [];
   for (const [s, e] of [...cuts].sort((a, b) => a[0] - b[0])) {
