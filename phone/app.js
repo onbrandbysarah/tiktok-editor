@@ -679,8 +679,8 @@ async function play(again = false) {
   };
   requestAnimationFrame(tick);
 }
-/** Only on the test link: how smoothly it's playing, in small print on the video, so a screen recording shows it. */
-const gauge = /\.vercel\.app$/.test(location.hostname) || /[?&]gauge/.test(location.search) ? (() => {
+/** Only with ?gauge in the address: how smoothly it's playing, in small print on the video, so a screen recording shows it. */
+const gauge = /[?&]gauge/.test(location.search) ? (() => {
   const d = el('div', { className: 'gauge' }); view.parentNode.append(d); let ticks = [], shown = [], said = 0;
   return (when, f, p) => {
     if (ticks.length && when - ticks.at(-1) > 2000) { ticks = []; shown = []; }
