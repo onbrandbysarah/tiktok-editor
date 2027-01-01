@@ -1,4 +1,7 @@
 // node --test phone/test/cuts.test.mjs
+import { asides } from '../aside.js';
+import { stills } from '../still.js';
+import { stillIn } from '../hear.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../cuts.js';
@@ -260,4 +263,28 @@ test('a hand that holds a microphone all along is not pointing, and nobody point
   assert.deepEqual(gestures([mic, mic], [], 8), [mic, mic]);                                              // held like that only here: a real gesture
   const at = bestSpot({ w: .4, h: .2, faces: [[.1, .3, .35, .2]], usual: { x: .25, y: .14 } }); assert.ok(at.x < .35 && at.y < .2);
   const face = bestSpot({ w: .4, h: .2, faces: [[.1, .05, .35, .2]], usual: { x: .25, y: .14 } }); assert.ok(face.y > .3 || face.x > .6);      // still never over the face
+});
+test('talk that is not for the camera goes, and a real line that sounds a bit like it stays', () => {
+  const env = { db: new Float32Array(6000).fill(-15), dur: 60 };
+  const run = (line, gap, db) => {
+    let T = 0; const W = [], e = { ...env, db: env.db.slice() };
+    for (const l of ['Here is the first thing you need to know.', 'And this is the second thing to do.', line, 'So here is the third thing to do.', 'Follow along for the rest of it.']) {
+      for (const w of l.split(' ')) { W.push({ w, s: T, e: T + .25 }); if (db && l === line) e.db.fill(db, Math.round(T * 100), Math.round(T * 100) + 26); T += .3; } T += gap;
+    }
+    return asides(e, W).filter(w => w.off === 'aside').map(w => w.w).join(' ');
+  };
+  for (const l of ['Hold on, I\'m filming.', 'Babe, can you close the door?', 'Where was I?', 'Can you turn that off please?']) assert.equal(run(l, .6), l);
+  for (const l of ['No clue.', 'What did you say?', 'That sounded so weird.']) { assert.equal(run(l, 2), l); assert.equal(run(l, .6), ''); }
+  for (const l of ['Hold on, because this next one is big.', 'Can you turn that into a caption?', 'Honey, garlic and soy sauce.', 'I had no idea how to sell.', 'I messed up my first launch.', 'What do you actually want?']) assert.equal(run(l, 2), '', l);
+  assert.equal(run('The mail is on the table over there', 1, -40), 'The mail is on the table over there');      // someone further from the phone
+});
+test('where nobody talks is cut, also when it is not quiet there, and a word that was heard there stays', () => {
+  const likely = new Float32Array(100).fill(.9); likely.fill(.01, 40, 60);
+  const S = stills(likely, 3.2); assert.equal(S.length, 1); assert.ok(S[0][0] > 1.28 && S[0][0] < 1.4 && S[0][1] > 1.75 && S[0][1] < 1.93);
+  const e = C.envelope(Float32Array.from({ length: 3.2 * RATE }, (_, i) => .2 * Math.sin(i * .2)), RATE), words = [{ w: 'Hi.', s: .2, e: 1.2 }, { w: 'There.', s: 2, e: 3 }];
+  assert.ok(C.allCuts({ ...e, still: S }, words, e.dur).some(c => Math.abs(c[0] - S[0][0]) < .03 && Math.abs(c[1] - S[0][1]) < .03));
+  assert.deepEqual(stillIn([{ still: [[1, 2]], off: 0 }, { still: [[0, 1]], off: 5 }]), [[1, 2], [5, 6]]);
+  assert.equal(stillIn([{ still: [[1, 2]], off: 0 }, { still: null, off: 5 }]), null);
+  const env = { db: new Float32Array(200).fill(-60), dur: 2 }; env.db.fill(-15, 80, 88);
+  assert.deepEqual(C.around([[.55, 1.1]], env, [{ w: 'go', s: .1, e: .4 }, { w: 'the', s: .8, e: .9 }, { w: 'end', s: 1.2, e: 1.5 }].map(w => ({ ...w }))).length, 2);
 });

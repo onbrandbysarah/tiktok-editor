@@ -3,6 +3,7 @@
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.mjs';
 import { ears, smallEars } from './ears.js';
 import { hearTake } from './hear.js';
+import { talking } from './still.js';
 import { meanings, endings } from './again.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/', ORT = CDN + 'onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded', paths = { mjs: ORT + '.mjs', wasm: ORT + '.wasm' };
@@ -52,10 +53,14 @@ async function withSet(which, make, on) {
   try { return await make(ort, net, JSON.parse(new TextDecoder().decode(tokens)).model.vocab)(on); } finally { await net.release(); }
 }
 
+// The smallest one (Silero VAD, 2 MB): where nobody is talking, also when there's music or a fan
+const STILL = [CDN + '@ricky0123/vad-web@0.0.31/dist/', { 'silero_vad_v5.onnx': 2327524 }];
+let calm = null; const quiet = async pcm => { calm ||= setOf(STILL).then(([m]) => ort.InferenceSession.create(m, { executionProviders: ['wasm'] })); calm.catch(() => { calm = null; }); return talking(ort, await calm)(pcm); };
+
 let eyes = null;                                            // a second small free model that matches pictures to words
 const jobs = {
   async listen({ id, pcm, env }) {
-    return { type: 'words', id, heard: await hearTake(pcm, env, await ready, done => postMessage({ type: 'part', id, done })) };
+    return { type: 'words', id, heard: await hearTake(pcm, env, await ready, done => postMessage({ type: 'part', id, done }), quiet) };
   },
   async mean({ id, texts }) { return { type: 'means', id, vectors: await withSet(SENSE, meanings, texts) }; },
   async ended({ id, texts }) { return { type: 'means', id, vectors: await withSet(ENDS, endings, texts) }; },

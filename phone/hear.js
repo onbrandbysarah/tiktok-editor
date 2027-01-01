@@ -3,6 +3,8 @@
 import * as C from './cuts.js';
 import { tidyNumbers } from './numbers.js';
 import { pitches } from './ears.js';
+import { stills, guard } from './still.js';
+import { asides } from './aside.js';
 
 const mid = w => (w.s + w.e) / 2;
 // the last word before a silence is often written down as lasting all through it, so only the start of a long one counts
@@ -30,7 +32,7 @@ export function pieces(env) {
  * so this tries them all: best is a pause on both sides, next best a spot where the two tries sound the same.
  */
 function seams(env, odd, words, pcm) {
-  const P = C.pauses(env), at = t => Math.max(0, Math.min(env.db.length - 1, Math.round(t * 100))), same = (a, b) => a && b && !b.off && C.norm(a.w) === C.norm(b.w);
+  const P = C.around(C.pauses(env), env, words), at = t => Math.max(0, Math.min(env.db.length - 1, Math.round(t * 100))), same = (a, b) => a && b && !b.off && C.norm(a.w) === C.norm(b.w);
   let ears = null; const sound = () => ears ||= pitches(pcm);       // only worked out when it's needed
   // the pause just before a word, if there is one (the word's own time can be a little off right after a pause)
   const rest = i => { const w = words[i], b = words[i - 1]; return w && P.filter(p => p[1] > w.s - .25 && p[0] < w.s + .1 && (!b || p[1] > b.s - .1)).sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0]; };
@@ -78,7 +80,9 @@ function inStep(pcm, a, c) {
 }
 
 /** Every word said in one take, plus the odd sounds that aren't words. */
-export async function hearTake(pcm, env, ask, step = () => {}) {
+export async function hearTake(pcm, env, ask, step = () => {}, talking = null) {
+  let still = null; try { if (talking) still = stills(await talking(pcm), env.dur); } catch (e) { console.warn(e); }      // without it, the loudness has to do
+  env = { ...env, still };
   const parts = pieces(env), all = parts.reduce((n, [s, e]) => n + e - s, 0); let words = [], done = 0;
   for (const [s, e] of parts) {
     for (const w of await ask(pcm.slice(Math.floor(s * 16000), Math.floor(e * 16000)))) words.push({ w: w.w, s: s + w.s, e: Math.min(e, s + w.e) });
@@ -101,6 +105,7 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
     if ((await ask(pcm.slice(Math.floor(Math.max(0, s - .15) * 16000), Math.floor((e + .15) * 16000)))).every(w => C.FILLER.test(w.w))) words.push({ w: 'um', s, e, off: 'filler' });
   words.sort((a, b) => a.s - b.s);
   // Music or a noisy room hides the silences: a long stretch without a word, and a closer listen hears none either, goes too.
+  if (still) env.still = still = guard(still, words, env);
   const P = C.pauses(env);
   for (let i = 0; i <= words.length && words.length; i++) {
     const a = words[i - 1], b = words[i], from = a ? Math.min(a.e, a.s + .9) : 0, to = b ? b.s : env.dur;      // a "word" of seconds long is one with music after it
@@ -111,14 +116,16 @@ export async function hearTake(pcm, env, ask, step = () => {}) {
     if (a) a.e = from;
     if (b) b.hush = [a ? from + .25 : 0, to - .15]; else a.after = [from + .25, to];
   }
-  return { words, odd };
+  return { words, odd, still };
 }
 
-/** All takes together, with what to leave out marked. heard = [{ words, odd, off }], off = when that take starts. */
+/** Where nobody talks, in all takes together. Goes into env.still. */
+export const stillIn = heard => heard.every(h => h.still) ? heard.flatMap(h => h.still.map(([s, e]) => [s + h.off, e + h.off])) : null;
+/** All takes together, with what to leave out marked. heard = [{ words, odd, still, off }], off = when that take starts. */
 export function mark(env, heard) {
   const bumps = C.bumps(env), said = heard.flatMap(h => h.words.map(w => { const x = { ...w, s: w.s + h.off, e: w.e + h.off }; for (const k of ['hush', 'after', 'talk']) if (w[k]) x[k] = w[k].map(t => t + h.off); return x; }));
   const words = said.filter(w => !bumps.some(([s, e]) => spoken(w) > s - .1 && spoken(w) < e + .1));      // it can hear a "that" in a bumped phone
-  return C.findMistakes(tidyNumbers(words));
+  return C.findMistakes(asides(env, tidyNumbers(words)));
 }
 /** Then exactly where to cut. pcm = all the sound. */
 export const finish = (env, heard, pcm, words = mark(env, heard)) => seams(env, heard.flatMap(h => h.odd.map(([s, e]) => [s + h.off, e + h.off])), words, pcm);
