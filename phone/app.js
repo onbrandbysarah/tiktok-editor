@@ -5,6 +5,7 @@
 //   aside.js    finds talk that wasn't meant for the video
 //   again.js    finds lines said again in other words, and the same thing covered twice
 //   frame.js    how a picture sits on the video: size, turn and crop
+//   small.js    makes the small copy for watching (background)
 import * as M from 'mediabunny';
 import * as C from './cuts.js';
 import * as Drafts from './drafts.js';
@@ -127,13 +128,13 @@ let prepLine = Promise.resolve();                           // one at a time, to
 function prep(file, hear = true, small = null) {              // small = its light copy, from a draft
   let x = prepped.get(file);
   if (!x) {
-    prepped.set(file, x = {});
+    prepped.set(file, x = { file });
     x.opened = prepLine = prepLine.catch(() => {}).then(async () => {
       const { input, track, first } = await readVideo(file);
       const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(), getSound(input)]);
       const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
       const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
-      if (small && !Array.isArray(small)) try { x.light = await lightFrom(small); x.small = small; x.kept = true; } catch (e) { console.warn(e); }
+      if (small) try { x.segs = await segsFrom(small); x.small = small; x.kept = true; } catch (e) { console.warn(e); }
       return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000), rate: stats.averageBitrate || 0 };
     });
     x.opened.then(o => { x.o = o; lightUp(); }, () => {});
@@ -141,44 +142,77 @@ function prep(file, hear = true, small = null) {              // small = its lig
   if (hear && !x.said) { x.said = x.opened.then(o => listenTo(o, x)); x.said.catch(() => { x.said = null; }); }
   return x;
 }
-/* A phone's own videos are heavy (often 4K), too heavy to play smoothly while jumping over cuts. So a small copy of each take
-   is made in the background, only for watching here. The final video is always made from the original. */
+/* A phone's own videos are heavy (often 4K), too heavy to play smoothly while jumping over cuts. So a small copy is made in the
+   background, a few seconds at a time and only of what stays in, just for watching here. The final video is always made from the original. */
 let lighting = false;
-const unlit = x => !x.light && (x.tries || 0) < 3;
+const SEG = 6;                                              // seconds in each bit of the small copy
+const segOf = (x, t) => x.segs?.find(s => s && t >= s.from && t < s.to);
+/** Which bits are still missing, out of the ones that are needed: [missing, needed]. */
+function need(x) {
+  const on = V?.parts.filter(p => p.x === x) || [], miss = []; let all = 0;
+  for (let i = 0; i * SEG < x.o.dur - .01; i++) {
+    const a = i * SEG, b = Math.min(x.o.dur, a + SEG); if (on.length && !on.some(p => K.some(c => c.s < p.off + b && c.e > p.off + a))) continue;
+    all++; if (!segOf(x, a + .001)) miss.push(i);
+  }
+  return [miss, all];
+}
+const unlit = x => (x.tries || 0) < 3 && need(x)[0].length > 0;
+const litPart = x => { const [miss, all] = need(x); return all ? 1 - (miss.length - (miss.length ? x.lit || 0 : 0)) / all : 1; };
 async function lightUp() {
   if (lighting) return; lighting = true;
   try {
     for (let x; !making && !document.hidden && (x = [...prepped.values()].find(x => x.o && unlit(x)));) {
-      x.tries = (x.tries || 0) + 1;
-      try { x.light = await makeLight(x); } catch (e) { if (making || document.hidden) x.tries--; else if (e.message !== 'stopped') console.warn(e); }
-      if (V) { status(); if (x.light) autosave(); if (x.light && !player && !making) still(peek ?? undefined); }
+      const i = need(x)[0][0]; x.tries = (x.tries || 0) + 1;
+      try { const s = await makeLight(x, i); (x.segs ||= []).push(s); x.tries = 0; } catch (e) { if (making || document.hidden) x.tries--; else if (e.message !== 'stopped') console.warn(e); }
+      x.lit = 0;
+      if (x.segs && !need(x)[0].length) { x.small = x.segs.map(s => ({ from: s.from, to: s.to, blob: s.blob })); x.kept = null; if (V) autosave(); }
+      if (V) { status(); if (!player && !making) still(peek ?? undefined); }
     }
   } finally { lighting = false; }
 }
-async function lightFrom(data) {
-  const track = await new M.Input({ source: data instanceof Blob ? new M.BlobSource(data) : new M.BufferSource(data), formats: M.ALL_FORMATS }).getPrimaryVideoTrack();
+async function segFrom(blob, from, to) {
+  const track = await new M.Input({ source: new M.BlobSource(blob), formats: M.ALL_FORMATS }).getPrimaryVideoTrack();
   if (!track) throw new Error('novideo');
-  return { track, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) };
+  return { from, to, blob, track, still: new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }) };
 }
-async function makeLight(x) {
-  const { track, first, dur } = x.o, FPS = Math.min(30, x.o.fps), n = Math.max(1, Math.floor(dur * FPS)), c = el('canvas', { width: 540, height: 960 }), g = c.getContext('2d', { alpha: false });
-  const out = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new M.BufferTarget() });
-  const pic = new M.CanvasSource(c, { codec: 'avc', bitrate: Math.round(Math.max(1e6, Math.min(4e6, 5e8 / dur))), keyFrameInterval: .5 });      // a very long take gets a little less, so the phone can hold it
-  try {
-    out.addVideoTrack(pic, { frameRate: FPS }); await out.start();
-    let i = 0;
-    for await (const f of new M.CanvasSink(track, { width: 540, height: 960, fit: 'cover', poolSize: 2 }).canvasesAtTimestamps((function* () { for (let i = 0; i < n; i++) yield first + Math.min((i + .5) / FPS, dur - .001); })())) {
-      while (player && !making) await new Promise(r => setTimeout(r, 100));                  // watching comes first
-      if (making || document.hidden || ![...prepped.values()].includes(x)) throw new Error('stopped');
-      if (f) g.drawImage(f.canvas, 0, 0);
-      await pic.add(i / FPS, 1 / FPS); i++; x.lit = i / n;
-      if (V && heard !== 'working' && i % 15 === 0) status();
-    }
-    pic.close(); await out.finalize();
-    x.small = new Blob([out.target.buffer], { type: 'video/mp4' });
-    return await lightFrom(out.target.buffer);
-  } finally { if (out.state !== 'finalized') out.cancel().catch(() => {}); c.width = c.height = 0; }
+/** Out of a draft. Older drafts have the small copy in one piece. */
+const segsFrom = small => Array.isArray(small) ? Promise.all(small.map(s => segFrom(s.blob, s.from, s.to))) : segFrom(small, 0, Infinity).then(s => [s]);
+/* The making itself is small.js, in the background, and it rests while the video plays. Where a phone can't do that in the background, it's done right here. */
+let maker = null, smallJob = null, jobs = 0;                     // maker = the worker, or 'here'
+const resting = () => maker?.postMessage?.({ type: 'hold', on: !!player && !making });
+function makerUp() {
+  return maker ||= (() => {
+    try {
+      if (typeof OffscreenCanvas !== 'function') return 'here';
+      const w = new Worker(URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('./small.js', import.meta.url).href)};`], { type: 'text/javascript' })), { type: 'module' });
+      w.onmessage = ({ data: d }) => { if (!smallJob || d.id !== smallJob.id) return; if (d.buffer) smallJob.ok(d.buffer); else if (d.error) smallJob.bad(new Error(d.error)); else if (d.done) smallJob.tell(d.done); };
+      w.onerror = e => { console.warn('small copy', e.message); maker = 'here'; smallJob?.bad(new Error('noworker')); };
+      return w;
+    } catch { return 'here'; }
+  })();
 }
+async function makeLight(x, part) {
+  const { first, dur } = x.o, from = part * SEG, end = Math.min(dur, from + SEG);
+  const ask = { id: ++jobs, file: x.file, first, from, end, dur, fps: watchFps(x.o.fps), bitrate: Math.round(Math.max(1.2e6, Math.min(4e6, 5e8 / dur))) };      // a very long take gets a little less, so the phone can hold it
+  const quit = () => making || document.hidden || prepped.get(x.file) !== x, tell = done => { x.lit = done; if (V && heard !== 'working' && !player) status(); };
+  const here = async () => (await import('./small.js')).makeSmall(ask, () => !!player && !making, quit, tell);
+  let buffer;
+  if (x.here || makerUp() === 'here') buffer = await here();
+  else {
+    resting();
+    let beat = Date.now();
+    const look = setInterval(() => {
+      if (player) beat = Date.now(); else if (Date.now() - beat > 25000) smallJob?.bad(new Error('silent'));      // it got stuck
+      if (quit()) { maker.postMessage?.({ type: 'stop' }); smallJob?.bad(new Error('stopped')); }
+    }, 100);
+    try { buffer = await new Promise((ok, bad) => { smallJob = { id: ask.id, ok, bad, tell: d => { beat = Date.now(); tell(d); } }; maker.postMessage(ask); }); }
+    catch (e) { if (e.message !== 'stopped') x.here = true; throw e; }      // the next try is made right here
+    finally { clearInterval(look); smallJob = null; }
+  }
+  return segFrom(new Blob([buffer], { type: 'video/mp4' }), from, end >= dur ? Infinity : from + SEG);
+}
+/** Pictures a second for watching: about 30 is smooth, and a phone has twice the time for each. */
+const watchFps = fps => { const f = C.smoothness(fps); return f > 31 ? f / Math.ceil(f / 30 - .05) : f; };
 async function open(files, pops = [], saved = null, smalls = []) {
   $('startBad').textContent = '';
   const many = files.length > 1;
@@ -210,14 +244,15 @@ async function open(files, pops = [], saved = null, smalls = []) {
 
 const partAt = t => V.parts.findLast(p => t >= p.off) || V.parts[0];
 const inPart = (p, t) => Math.max(p.first, Math.min(t - p.off, p.dur - .001));
-const inLight = (p, t) => Math.max(0, Math.min(t - p.off, p.dur - .001));
+const inSeg = (s, p, t) => Math.max(0, Math.min(t - p.off, p.dur - .001) - s.from);
+const segAt = t => { const p = partAt(t); return segOf(p.x, Math.max(0, Math.min(t - p.off, p.dur - .001))); };      // the small copy, once it's there
 /** Frames of the whole video at the given (rising) times, moving from take to take. */
 async function* framesAt(times, size) {                     // size = null: the bare frames, to draw and close yourself
   const it = times[Symbol.asyncIterator]?.() ?? times[Symbol.iterator](); let n = await it.next();
   try {
     while (!n.done) {
-      const p = partAt(n.value), light = size && p.x.light;      // to watch: the small copy, once it's there
-      const mine = async function* () { while (!n.done && partAt(n.value) === p) { yield (light ? inLight : inPart)(p, n.value); n = await it.next(); } };
+      const p = partAt(n.value), light = size ? segAt(n.value) : null;
+      const mine = async function* () { while (!n.done && partAt(n.value) === p && (!size || segAt(n.value) === light)) { yield light ? inSeg(light, p, n.value) : inPart(p, n.value); n = await it.next(); } };
       for await (const f of size ? new M.CanvasSink((light || p).track, { fit: 'cover', ...size }).canvasesAtTimestamps(mine()) : new M.VideoSampleSink(p.track).samplesAtTimestamps(mine())) yield f;
     }
   } finally { await it.return?.(); }
@@ -435,13 +470,13 @@ function recut() {
   // ever removes quiet, so a word sitting on one was just timed a little off: it's still heard, and keeps its caption.)
   const cutIn = (w, list) => list.reduce((n, c) => n + Math.max(0, Math.min(c[1], w.e) - Math.max(c[0], w.s)), 0) / (w.e - w.s), dragged = ops.filter(o => o.cut).map(o => o.cut);
   live = words.map(w => { const gone = cutIn(w, cuts); return { ...w, off: w.off ? gone > .5 && w.off : gone > .8 && cutIn(w, dragged) > .8 && 'you' }; });
-  recap(); at = Math.min(at, len); status(); strip();
+  recap(); at = Math.min(at, len); status(); strip(); lightUp();
 }
 const recap = () => { chunks = caps.on ? C.captionChunks(live, K, caps.fixes[caps.mode], caps.mode === 'one') : []; };
 function status() {
   $('len').textContent = `${clock(V.dur)} is now ${clock(len)}`;
   const n = heard === 'yes' ? live.filter((w, i) => w.off && w.off !== 'you' && !(live[i - 1]?.off)).length : 0;
-  const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + (p.x.light ? 1 : p.x.lit || 0) / V.parts.length, 0) : listenDone;
+  const done = heard === 'working' && modelReady ? hearingNow.reduce((n, x) => n + (x.done || 0) / hearingNow.length, 0) : heard === 'yes' && !placing ? V.parts.reduce((n, p) => n + litPart(p.x) / V.parts.length, 0) : listenDone;
   const smooth = heard === 'yes' && !placing && V.parts.some(p => unlit(p.x)), busy = heard === 'working' || placing || smooth, pops = pics.filter(p => p.auto).length, m = unsure().length, q = questions().length;
   $('noteT').textContent = heard === 'working' ? listenNote : placing ? 'Almost done. I\'m placing your pop-ups.' : heard === 'failed' ? 'I couldn\'t check for mistakes, so they\'re still in. Check your internet.'
     : V.back ? 'Here\'s your draft, right where you left off.' + (smooth ? ' I\'m still smoothing the preview, so it may look choppy for a moment.' : '')
@@ -555,7 +590,7 @@ const redraw = () => { syncPops(); paint(vctx, [view.width, view.height], lastFr
 async function still(src) {                                 // show the frame we're paused on (or one being dragged to)
   peek = src ?? null; redraw();
   if (wantStill) { wantStill = 'again'; return; }
-  do { wantStill = 'one'; const t = peek ?? C.toSrc(K, at), p = partAt(t), light = p.x.light, f = await (light ? light.still.getCanvas(inLight(p, t)) : p.still.getCanvas(inPart(p, t))); if (f && !player) { keepFrame(f.canvas); redraw(); } } while (wantStill === 'again');
+  do { wantStill = 'one'; const t = peek ?? C.toSrc(K, at), p = partAt(t), light = segAt(t), f = await (light ? light.still.getCanvas(inSeg(light, p, t)) : p.still.getCanvas(inPart(p, t))); if (f && !player) { keepFrame(f.canvas); redraw(); } } while (wantStill === 'again');
   wantStill = null;
 }
 let peek = null;
@@ -570,12 +605,43 @@ function sound() {
   ch.forEach((c, i) => b.copyToChannel(c, i));
   return joined = b;
 }
-/** Source times for finished-video frames, skipping ahead if the phone falls behind. */
-async function* frameTimes(p, step) {
-  for (let t = p.from; t < len && !p.dead; t += step) {
-    if (p.t0 != null) { const now = AC.currentTime - p.t0; if (now > t + .1) t = now + .05; }
-    while (p.q.length > 18 && !p.dead) await new Promise(r => setTimeout(r, 15));
-    p.times.push(t); yield C.toSrc(K, t + step / 2);
+/**
+ * The pictures to show, in order, put in p.q. Every stretch without a cut is its own run, and the next one gets going while this
+ * one still plays: jumping over a cut takes a moment, and that way nobody sees it.
+ */
+const RING = 28;                                            // pictures kept ready, in canvases that are used over and over
+async function feed(p, step) {
+  const slow = step * Math.max(1, Math.round(1 / 30 / step)), cans = p.cans = [], nap = ms => new Promise(r => setTimeout(r, ms)); let k = 0;
+  const run = t0 => {                                       // from t0 (in the finished video) up to the next cut, take or bit of the small copy
+    const c = K.find(c => t0 + step / 2 < c.o + c.e - c.s) || K[K.length - 1];
+    const src = t => Math.min(c.e - .001, c.s + t + step / 2 - c.o), part = partAt(src(t0)), seg = segAt(src(t0)), next = V.parts[V.parts.indexOf(part) + 1];
+    const end = Math.min(len, c.o + Math.min(c.e, next?.off ?? Infinity, seg ? part.off + seg.to : Infinity) - c.s), me = { times: [], on: false, easy: !!seg, next: t0 + step * Math.max(1, Math.ceil((end - step / 2 - t0) / step - 1e-6)) };
+    const times = async function* () {
+      for (let t = t0; t < me.next - step / 2 && !p.dead; t += seg ? step : slow) {
+        if (p.t0 != null) { const late = AC.currentTime - p.t0 - t; if (late > .1) { t += step * Math.ceil((late + .05) / step); if (t >= me.next - step / 2) return; } }      // the phone fell behind: skip ahead
+        while (!p.dead && !me.on && me.times.length > 6) await nap(8);      // once it plays, the decoder sets the pace
+        me.times.push(t); yield seg ? inSeg(seg, part, src(t)) : inPart(part, src(t));
+      }
+    };
+    me.it = new M.VideoSampleSink((seg || part).track).samplesAtTimestamps(times()); me.first = me.it.next(); me.first.catch(() => {});
+    return me;
+  };
+  let now = null, ahead = null;
+  try {
+    for (now = run(p.from); now && !p.dead; now = ahead) {
+      now.on = true; p.easy = now.easy; ahead = now.next < len - step / 2 ? run(now.next) : null;
+      for (let r = await now.first; !r.done; r = await now.it.next()) {
+        if (p.dead) { r.value?.close(); break; }
+        const t = now.times.shift(), f = r.value; if (!f) continue;
+        while (p.q.length > RING - 3 && !p.dead) await nap(8);      // never draw over one that's still waiting
+        if (p.dead) { f.close(); break; }
+        const c = cans[k] ||= el('canvas', { width: 540, height: 960 }); k = (k + 1) % RING;
+        const g = c.getContext('2d', { alpha: false }); g.setTransform(1, 0, 0, 1, 0, 0); f.drawWithFit(g, { fit: 'cover' }); f.close();
+        p.q.push({ t, c }); if (p.q.length >= 14) p.go?.();
+      }
+    }
+  } finally {
+    for (const r of new Set([now, ahead])) if (r) r.first.then(async x => { x.value?.close(); for await (const f of r.it) f?.close(); }).catch(() => {});      // let go of what was still on its way
   }
 }
 function wakeSound() {
@@ -590,33 +656,44 @@ async function play(again = false) {
   if (at > len - .1) at = 0;
   selItem = selClip = null; picked(); peek = null;
   const p = player = { from: at, q: [], times: [], t0: null, dead: false };
-  $('edit').classList.add('playing');
-  const step = 1 / Math.min(30, V.fps);
-  // Never get more frames ready than the pool holds: a fast phone would draw new ones over those still waiting, and the picture jumps back and forth.
-  (async () => {
-    try { for await (const f of framesAt(frameTimes(p, step), { width: 540, height: 960, poolSize: 24 })) { if (p.dead) return; const t = p.times.shift(); if (f) p.q.push({ t, c: f.canvas }); if (p.q.length >= 12) p.go?.(); while (p.q.length > 15 && !p.dead) await new Promise(r => setTimeout(r, 10)); } }
-    catch (e) { console.error(e); }
-    p.go?.();
-  })();
+  $('edit').classList.add('playing'); resting();
+  const step = 1 / watchFps(V.fps);
+  feed(p, step).catch(e => console.error(e)).then(() => p.go?.());
   await new Promise(r => { p.go = r; });
   if (p.dead) return;
   p.node = AC.createBufferSource(); p.node.buffer = sound(); p.node.connect(AC.destination);
   p.t0 = AC.currentTime + .03 - p.from; p.node.start(AC.currentTime + .03, p.from);
   const was = AC.currentTime, ac = AC;
   setTimeout(() => { if (p.dead || ac.currentTime > was) return; stop(); ac.close().catch(() => {}); if (AC === ac) AC = null; if (!again) play(true); }, 900);      // the sound never started: once more from scratch
-  const tick = () => {
+  // The sound's own clock moves in little jumps on some phones, which makes the picture stutter. So count the screen's time, and steer it gently to the sound.
+  let clockAt = null, last = 0;
+  const tick = when => {
     if (p.dead) return;
-    at = Math.max(p.from, AC.currentTime - p.t0);
+    const heardAt = AC.currentTime - p.t0; clockAt = clockAt == null ? heardAt : clockAt + Math.min(.1, Math.max(0, when - last) / 1000); last = when;
+    const off = heardAt - clockAt; clockAt += Math.abs(off) > .08 ? off : off * .05;
+    at = Math.max(p.from, at, clockAt);
     if (at >= len) { at = len; stop(); return; }
     let f = null; while (p.q.length && p.q[0].t <= at) f = p.q.shift();
-    if (f) keepFrame(f.c);
-    redraw(); requestAnimationFrame(tick);
+    if (f) { lastFrame = f.c; redraw(); } else follow();      // drawn once, straight from where it was decoded, and only when there's a new one
+    gauge?.(when, f, p); requestAnimationFrame(tick);
   };
-  tick();
+  requestAnimationFrame(tick);
 }
+/** Only on the test link: how smoothly it's playing, in small print on the video, so a screen recording shows it. */
+const gauge = /\.vercel\.app$/.test(location.hostname) || /[?&]gauge/.test(location.search) ? (() => {
+  const d = el('div', { className: 'gauge' }); view.parentNode.append(d); let ticks = [], shown = [], said = 0;
+  return (when, f, p) => {
+    if (ticks.length && when - ticks.at(-1) > 2000) { ticks = []; shown = []; }
+    ticks.push(when); if (f) shown.push(when); if (when - said < 500) return; said = when;
+    ticks = ticks.filter(t => when - t < 3000); shown = shown.filter(t => when - t < 3000);
+    const most = a => Math.round(Math.max(0, ...a.slice(1).map((t, i) => t - a[i]))), rate = a => a.length > 1 ? Math.round((a.length - 1) * 1000 / (a.at(-1) - a[0])) : 0;
+    d.textContent = `${rate(shown)} pics/s, longest wait ${most(shown)} ms | screen ${rate(ticks)}/s, ${most(ticks)} ms | ${p.easy ? 'small' : 'original'}, ${p.q.length} ready`;
+  };
+})() : null;
 function stop() {
   const p = player; if (!p) return;
-  p.dead = true; p.go?.(); try { p.node?.stop(); } catch {} player = null; $('edit').classList.remove('playing'); redraw();
+  if (lastFrame && lastFrame !== hold) keepFrame(lastFrame);      // the canvases it came from are about to go
+  p.dead = true; p.go?.(); try { p.node?.stop(); } catch {} player = null; resting(); for (const c of p.cans || []) c.width = c.height = 0; $('edit').classList.remove('playing'); redraw();
 }
 
 /* ---------- the strip: slide it to move through the video, drag the ends of anything on it ---------- */
