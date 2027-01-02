@@ -61,7 +61,7 @@ function seams(env, odd, words, pcm) {
     }
     if (!best) { i = j; continue; }
     // a word or three said again in one breath, with no clean place to cut: a clipped word sounds worse than leaving it
-    if (best.cost > .75 && j - i < 4 && words[i].off === 'repeat') { for (let k = i; k < j; k++) words[k].off = false; i = j; continue; }
+    if (best.cost > .9 && j - i < 4 && words[i].off === 'repeat') { for (let k = i; k < j; k++) words[k].off = false; i = j; continue; }
     for (let k = i; k < i + best.d; k++) words[k].off = false; for (let k = j; k < j + best.d; k++) words[k].off = 'repeat';
     for (let k = j + best.d; k < j; k++) words[k].off = false; for (let k = i + best.d; k < i; k++) words[k].off = 'repeat';
     const x = i + best.d, y = j + best.d, last = words[x - 1];
@@ -78,6 +78,31 @@ function inStep(pcm, a, c) {
   for (let k = -100; k <= 100; k += 2) { let ab = 0, aa = 1e-9, bb = 1e-9; for (let i = -n; i < n; i++) { const x = pcm[A + i] || 0, y = pcm[B + k + i] || 0; ab += x * y; aa += x * x; bb += y * y; } const r = ab / Math.sqrt(aa * bb); if (r > top) { top = r; best = k; } }
   return best / 16000;
 }
+
+/**
+ * "Uh" and "um". The listening model leaves nearly all of them out of what it writes, so they're found in the sound: a voice that holds
+ * one vowel, where there's no word. A real word can be held too ("sooo good"), so each one is checked by listening: nothing but a hum
+ * in the sound itself, and the words around it stay the same when it's taken out.
+ */
+export async function ums(pcm, env, ask, words) {
+  const cut = (a, b) => pcm.subarray(Math.max(0, Math.round(a * 16000)), Math.max(0, Math.round(b * 16000))), plain = ws => ws.filter(w => !HUM.test(w.w)).map(w => C.norm(w.w)).filter(Boolean);
+  const out = words.map(w => ({ ...w })); let tries = 0;
+  for (const [s, e] of C.held(pcm, env, pitches(pcm), words)) {
+    if (++tries > 80) break;
+    if (plain(await ask(cut(s - .06, e + .06))).length) continue;
+    const lone = [s - .04, e + .03].every(t => env.db.subarray(Math.max(0, Math.round(t * 100) - 3), Math.round(t * 100) + 3).some(d => d < env.voice));      // quiet on both sides: if it were a word, it would have heard it
+    const from = s - 1.3, to = e + 1.3, a = cut(from, s), b = cut(e, to), less = new Float32Array(a.length + b.length); less.set(a); less.set(b, a.length);
+    const after = lone ? [] : plain(await ask(less)), stays = ws => { const n = ws.length - C.lcs(ws, after); return !n || n === 1 && C.lcs(ws.filter(w => !TINY.test(w)), after.filter(w => !TINY.test(w))) === ws.filter(w => !TINY.test(w)).length; };      // it hears an "of" or an "a" one time and not the next
+    // (the words at both ends of that bit can be cut in half, so they don't count)
+    if (!lone && !stays(plain(words.filter(w => w.s > from + .1 && Math.min(w.e, w.s + .5) < to - .1))) && !stays(plain(await ask(cut(from, to))).slice(1, -1))) continue;
+    for (const w of out) if (w.off !== 'filler') { if (w.s < s && w.e > s) w.e = s; else if (w.s >= s && w.s < e) { w.s = e; w.e = Math.max(w.e, e + .08); } }
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].off === 'filler' && out[i].s < e && out[i].e > s) out.splice(i, 1);
+    out.push({ w: 'um', s, e, off: 'filler', from: s, to: e });
+  }
+  return out;
+}
+const TINY = /^(a|an|the|of|in|on|to|at|and|is|him|it)$/;
+const HUM = /^(u+h+|u+m+|h+u+h+|o+h+|a+h+|a+w+|h*m+|e+r+m*|e+h+)?[,.!?]*$/i;
 
 /** Every word said in one take, plus the odd sounds that aren't words. */
 export async function hearTake(pcm, env, ask, step = () => {}, talking = null) {
@@ -99,10 +124,8 @@ export async function hearTake(pcm, env, ask, step = () => {}, talking = null) {
     if (extra.length > 1 && again >= extra.length / 2) words.push(...extra);
   }
   words.sort((a, b) => a.s - b.s);
-  // A flat hum it wrote nothing for is an "um", if a closer listen finds no word in it either.
   const odd = C.missed(env, words);
-  for (const [s, e] of odd.filter(([s, e]) => C.isHum(pcm, 16000, s, e)).slice(0, 12))
-    if ((await ask(pcm.slice(Math.floor(Math.max(0, s - .15) * 16000), Math.floor((e + .15) * 16000)))).every(w => C.FILLER.test(w.w))) words.push({ w: 'um', s, e, off: 'filler' });
+  words = await ums(pcm, env, ask, words);
   words.sort((a, b) => a.s - b.s);
   // Music or a noisy room hides the silences: a long stretch without a word, and a closer listen hears none either, goes too.
   if (still) env.still = still = guard(still, words, env);

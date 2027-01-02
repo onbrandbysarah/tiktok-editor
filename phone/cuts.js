@@ -82,7 +82,7 @@ function typos(a, b) {
 }
 // the same word, allowing for a cut-off ending or being heard slightly differently
 export const same = (a, b) => a === b || (a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a) || typos(a, b) <= (Math.min(a.length, b.length) > 7 ? 2 : 1)));
-function lcs(a, b) {
+export function lcs(a, b) {
   let p = new Array(b.length + 1).fill(0);
   for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; }
   return p[b.length];
@@ -104,6 +104,8 @@ export function restarts(W) {
       const A = t.slice(i, j).flatMap(spell), B = t.slice(j, end).flatMap(spell); if (B.length < 3) break;
       if (/^(and|then|but|or)$/.test(B[0]) && B[0] !== A[0] && !/^(and|then|but|or)$/.test(A[0])) continue;   // "I was tired, and I was ready to quit" goes on
       let m = 0; while (m < A.length && same(A[m], B[m] || '')) m++;
+      // "I also want the, (a breath) blue one, I also want...": the new try only starts after that, so the whole of the first one goes
+      if (!m && [1, 2, 3, 4].some(x => A.length > 2 && B[x + 1] && same(A[0], B[x]) && same(A[1], B[x + 1]) && same(A[2], B[x + 2] || ''))) continue;
       const near = lcs(A, B.slice(0, A.length + 2)) / A.length, big = A.filter(w => !LIGHT.test(w)), more = big.length && lcs(big, B) / big.length;
       if (m >= 2 && m / A.length >= .25 && !(full(j) && near < .5) || near >= .6 || m && more >= .5 && !full(j)) { out.push({ from: k[i], to: k[j], a: text(i, j), b: text(j, end), full: full(j), alike: m > 0 || near === 1, whole: A.length > 3 && lcs(A, B.slice(0, A.length + 1)) === A.length }); break; }
     }
@@ -146,6 +148,7 @@ export function findMistakes(words) {
     const k = W.map((_, i) => i).filter(i => !W[i].off).filter((x, i, all) => !(i && norm(W[x].w) === 'to' && /^(going|want)$/.test(norm(W[all[i - 1]].w)))), t = k.map(i => norm(W[i].w)), n = k.length;
     const drop = (a, b, why = 'repeat') => { for (let x = k[a]; x < (k[b] ?? W.length); x++) W[x].off ||= why; changed = true; };
     const gap = i => i > 0 && i < n ? W[k[i]].s - W[k[i - 1]].e : 9;
+    const lull = i => i > 0 && i < n && k[i] > k[i - 1] + 1 ? 0 : gap(i);      // an "uh" or a first try in the middle doesn't end a line
     const ends = i => i <= 0 || i >= n || /[.?!]$/.test(W[k[i - 1]].w);                 // a sentence ends just before i
     const starts = [...k.keys()].filter(i => !i || /[.?!,]$/.test(W[k[i - 1]].w) || gap(i) > .25);
 
@@ -186,18 +189,22 @@ export function findMistakes(words) {
         if (t.slice(i, i + m).every((x, j) => x && same(x, t[i + m + j])) && !(m < 6 && !ends(i) && k.slice(i, i + m).some(x => /[.?!]$/.test(W[x].w)))) drop(i, i + m);     // "You need a plan. A plan tells you..." stays
     if (changed) continue;
 
-    // "and now looking back, now looking, and now looking back": a stumble between two tries
+    // "and now driving home, now driving, and now driving home": a stumble between two tries
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       if (m >= 3 && i + m < j && j - i - m <= m && t.slice(i + m, j).every(x => t.slice(i, i + m).some(y => same(x, y)))) drop(i, j);
     }
     if (changed) continue;
 
+    // "and doing it like, (a breath) just like a picnic"
+    for (let i = 1; i < n - 2 && !changed; i++) if (/^(like|so|and|but|because|to|for|with|about)$/.test(t[i]) && /^(just|like|really|even|maybe)$/.test(t[i + 1]) && t[i + 2] === t[i] && gap(i + 1) > .3) drop(i, i + 1);
+    if (changed) continue;
+
     // "I'm just, I'm never": starting over after two words
     for (let i = 0; i < n - 3 && !changed; i++) if (/^(i|i'm|you|you're|we|we're|they|they're|it's)$/.test(t[i]) && /^(just|like|really|was|have)$/.test(t[i + 1]) && t[i + 2] === t[i]) drop(i, i + 2);
     if (changed) continue;
 
-    // "now looking back at that, and, now looking back at that": only a small word or a cut-off one between two tries
+    // "now driving home at night, and, now driving home at night": only a small word or a cut-off one between two tries
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 3, i + 24) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       const rest = t.slice(i + m, j);
@@ -205,7 +212,7 @@ export function findMistakes(words) {
     }
     if (changed) continue;
 
-    // "I think when people think, I think when the average person thinks": dropped halfway, then said properly
+    // "I think when people cook, I think when the average person cooks": dropped halfway, then said properly
     for (let i = 0; i < n && !changed; i++) for (let j = i + 4; j <= Math.min(n - 4, i + 14) && !changed; j++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       const rest = j - i - m, last = t[j - 1];
@@ -213,19 +220,19 @@ export function findMistakes(words) {
     }
     if (changed) continue;
 
-    // "I'm never gonna use the internet. I'm never gonna use that. Never gonna use it.": the full one stays
+    // "I'm never gonna use the elevator. I'm never gonna use that. Never gonna use it.": the full one stays
     for (let j = 4; j < n && !changed; j++) for (let i = Math.max(0, j - 12); i <= j - 4 && !changed; i++) {
       let m = 0; while (i + m < j && j + m < n && t[i + m] && same(t[i + m], t[j + m])) m++;
       let e = j + m; const rest = j - i - m;
       if (m < 3 || rest < 1 || rest > 4 || !/^(it|that|this|them)$/.test(t[e]) || t.slice(i + m, j).includes(t[e])) continue;
       e++; const swear = /^(damn|dang|thing|crap)$/.test(t[e]); if (swear) e++;
       if (!swear && !ends(e) && !/,$/.test(W[k[e - 1]].w)) continue;
-      let from = j; while (from > j - 2 && !ends(from)) from--;        // "...the internet. And just, I'm never..."
+      let from = j; while (from > j - 2 && !ends(from)) from--;        // "...the elevator. And just, I'm never..."
       drop(ends(from) ? from : j, e);
     }
     if (changed) continue;
 
-    // "I bet you didn't know you can swap your background for a different I'm going to bet that you didn't know you can swap your background
+    // "I bet you didn't know you can swap your curtain for a different I'm going to bet that you didn't know you can swap your curtain
     // so that...": dropped near its end and started over in one breath, so it was written down as one line
     let run = null;
     for (let j = 9; j < n - 6; j++) if (!ends(j) && OPENS.test(t[j])) for (let i = j - 9; i >= Math.max(0, j - 32); i--) {
@@ -244,14 +251,14 @@ export function findMistakes(words) {
       if (j < 1 || j > n - 3 || changed) continue;
       const last = t[j - 1], cut = dangles(last, t[j]), full = ends(j) && !cut;
       if (full) continue;
-      let i = j - 1; while (i > 0 && !ends(i) && gap(i) < .6) i--;                                       // the line so far
+      let i = j - 1; while (i > 0 && !ends(i) && lull(i) < .6) i--;                                       // the line so far
       const next = [...k.keys()].find(x => x > j && ends(x)) ?? n, B = t.slice(j, next); if (B.length < 3) continue;
       // back to where the new try picks up from: the same first words, or the same kind of opening
       let from = -1, best = 0;
       for (let a = j - 1; a >= Math.max(i, j - 16); a--) { let m = 0; while (a + m < j && B[m] && same(t[a + m], B[m])) m++; if (m && (a === i || starts.includes(a) || m > 1) && m >= best) { best = m; from = a; } }
       const rest = j - from - best, stop = gap(j) > .3;
-      const A = t.slice(i, j), long = A.flatMap(spell), near = lcs(long, B.flatMap(spell).slice(0, long.length + 4)) / long.length;
-      if (!cut && stop && A.length > 1 && A.length < 18 && HANGING.test(last) && near >= .5) { drop(i, j); continue; }      // "the best way to, the easiest way to grow"
+      const A = t.slice(i, j), long = A.flatMap(spell), pair = pairUp(long, B.flatMap(spell).slice(0, long.length + 4)), near = pair.length && pair[0][1] < 3 ? pair.length / long.length : 0;      // the new try starts out the same too: "tell me your, (a breath) pet names, hey, tell me your..." isn't one
+      if (!cut && stop && A.length > 1 && A.length < 26 && HANGING.test(last) && near >= .5) { drop(i, j); continue; }      // "the best way to, the easiest way to grow"
       if (!cut && stop && from === i && ABOUT.test(last) && NOTTO.test(t[j])) { drop(i, j); continue; }
       if (cut) {
         if (from < 0) from = j - i <= 14 ? i : starts.filter(x => x < j && x >= i).pop() ?? -1;
@@ -276,7 +283,7 @@ export function findMistakes(words) {
       if (ends(j) && !ends(i) && m < 6) continue;                             // "...the better you get. The better you get..."
       if (ends(j) && ends(j + m) && m > 4 && !starts.some(x => x > j && x < j + m) && !B.some(x => same(x, t[j - 1]))) continue;      // "...on day one. ...on day two."
       if (B.length >= m * .8 && hit >= (m < 5 ? 1 : quit ? .74 : .85) && !inList(i, j)) { drop(i, j); break outer; }
-      // "I got my book bag." (a long silence) "I got my bag": filmed again, give or take a word
+      // "I got my gym shoes." (a long silence) "I got my shoes": filmed again, give or take a word
       const f = starts.find(x => x > j) ?? n, D = t.slice(j, f), least = Math.min(m, D.length);
       if (gap(j) > 1.5 && least >= 4 && Math.abs(m - D.length) <= 1 && same(t[i + 2], t[j + 2]) && lcs(A, D) === least) { drop(i, j); break outer; }
       // the other way round: a full take, then only the start of it again before moving on
@@ -402,6 +409,34 @@ export function isHum(pcm, rate, s, e) {
   }
   const m = db.reduce((a, b) => a + b, 0) / db.length;
   return db.length > 4 && Math.max(...cross) < .13 && Math.sqrt(db.reduce((a, b) => a + (b - m) ** 2, 0) / db.length) < 4;
+}
+
+const CALM = .44;
+/** Where the voice holds one vowel and no word is expected: [start, end] of what may be an "uh". look = the pitches of all the sound (ears.js). */
+export function held(pcm, env, look, words) {
+  const { db, voice } = env, D = look.data, L = look.T, T = Math.min(L, db.length), move = new Float32Array(T).fill(9), out = [];
+  for (let t = 3; t < T - 3; t++) {
+    if (db[t] < voice + 3) continue;
+    let z = 0; for (let x = t * 160; x < t * 160 + 160; x++) if (pcm[x] >= 0 !== pcm[x - 1] >= 0) z++;
+    if (z > 40) continue;                                  // a hiss, not a voice
+    let m = 0; for (let b = 0; b < 80; b++) m += Math.abs(D[b * L + t + 3] - D[b * L + t - 3]);
+    move[t] = m / 80;
+  }
+  const calm = move.map((_, t) => { let s = 0; for (let k = -2; k <= 2; k++) s += move[t + k] ?? 9; return s / 5; });
+  for (let i = 0; i < T; i++) {
+    if (calm[i] >= CALM) continue;
+    let j = i; while (j < T && calm[j] < CALM) j++;
+    let a = i, b = j; i = j;
+    if (b - a < 10) continue;
+    while (a > 0 && a > j - 108 && db[a - 1] > voice && move[a - 1] < 1) a--;      // up to the edges of the sound
+    while (b < T && b < a + 108 && db[b] > voice && move[b] < 1) b++;
+    if (b - a < 16 || b - a > 100) continue;
+    const s = a * HOP, e = b * HOP; let said = 0;
+    // a word's own end is often written down too early or too late, so its length says how long it lasts
+    words.forEach((w, i) => { if (w.off !== 'filler') said += Math.max(0, Math.min(w.s + .1 + .06 * w.w.length, words[i + 1]?.s ?? 1e9, e) - Math.max(w.s - .04, s)); });
+    if (said < .5 * (e - s)) out.push([r3(s), r3(e)]);
+  }
+  return out;
 }
 
 const MIN_CUT = .08, MIN_KEEP = .3;                        // shorter ones only make the picture jump

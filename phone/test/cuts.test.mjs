@@ -38,7 +38,7 @@ test('dragged ends win over the automatic cuts', () => {
   assert.equal(C.clips([{ s: 1, e: 4, o: 0 }], [2]).length, 2);
 });
 test('leaves lines alone that only start the same way', () => {
-  for (const s of ['You don\'t have to do any sales calls. You don\'t have to do any funky monkey You\'re going to make sales',
+  for (const s of ['You don\'t have to do any morning runs. You don\'t have to do any silly llama You\'re going to bake bread',
     'The first thing is email. The second thing is email too.', 'It is very very good']) assert.equal(left(s), s);
 });
 
@@ -74,22 +74,32 @@ test('captions follow the cut video and use fixes', () => {
   assert.equal(c.length, 1); assert.equal(c[0].text, 'One, two!'); assert.ok(c[0].s < .1);
 });
 test('a restart in the middle of a sentence, with or without a stumble', () => {
-  assert.equal(left('We did a lot and now looking back at that and now looking back at that I would not'), 'We did a lot and now looking back at that I would not');
-  assert.equal(left("And like now looking back at that and now looking back at that at the end of 2026, you're like"), "And like now looking back at that at the end of 2026, you're like");
-  assert.equal(left('You are going to make sales straight from your Inst You\'re going to make sales straight from your Instagram today'), 'You are going to make sales straight from your Instagram today');
+  assert.equal(left('We did a lot and now driving home at night and now driving home at night I would not'), 'We did a lot and now driving home at night I would not');
+  assert.equal(left("And like now driving home at night and now driving home at night at the end of 2026, you're like"), "And like now driving home at night at the end of 2026, you're like");
+  assert.equal(left('You are going to bake bread straight from your Cook You\'re going to bake bread straight from your Cookbook today'), 'You are going to bake bread straight from your Cookbook today');
   assert.equal(left('Okay the first thing that you do first thing the first thing that you do is rest'), 'Okay the first thing that you do is rest');
 });
 
 test('a sentence dropped halfway, and one said again with "it" or "that"', () => {
-  assert.equal(left('And I think when people think I think when the average person thinks about it they laugh'), 'And I think when the average person thinks about it they laugh');
-  assert.equal(left("No, I'm never gonna use the internet. I'm never gonna use that damn never going to use it. And like now"), "No, I'm never gonna use the internet. And like now");
-  assert.equal(left("No, I'm just I'm never gonna use the internet. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the internet. And like now");
-  for (const s of ['You need a content plan. A content plan tells you what to post', 'He said it would never work. She said it would never work. My mom said so', 'The more you post, the better you get. The better you get, the more you sell', "Of course you're using the internet, of course everyone's using the internet, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
+  assert.equal(left('And I think when people cook I think when the average person cooks about it they laugh'), 'And I think when the average person cooks about it they laugh');
+  assert.equal(left("No, I'm never gonna use the elevator. I'm never gonna use that damn never going to use it. And like now"), "No, I'm never gonna use the elevator. And like now");
+  assert.equal(left("No, I'm just I'm never gonna use the elevator. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the elevator. And like now");
+  for (const s of ['You need a content plan. A content plan tells you what to post', 'He said it would never work. She said it would never work. My mom said so', 'The more you post, the better you get. The better you get, the more you sell', "Of course you're riding the elevator, of course everyone's riding the elevator, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
+});
+// words with a pause or an "uh" between them: a number is seconds of silence, "uh" is one that was found in the sound
+const spoke = (...bits) => { let t = 0; const W = []; for (const b of bits) { if (typeof b === 'number') { t += b; continue; } for (const w of b.split(' ')) { W.push({ w: w === 'uh' ? 'um' : w, s: t, e: t + .2, ...(w === 'uh' && { off: 'filler' }) }); t += .22; } } return C.findMistakes(W).filter(w => !w.off).map(w => w.w).join(' '); };
+test('an "uh" or a breath in the middle of a false start', () => {
+  assert.equal(spoke('The shed is tiny. Now for this we are going to first need a few more wooden boards', .3, 'uh', .2, 'from the back from the back of the', .9, 'for this we are first going to borrow', .8, 'For this we are first going to need a few more wooden boards and some nails.'), 'The shed is tiny. For this we are first going to need a few more wooden boards and some nails.');
+  assert.equal(spoke('Bye now.', 1, 'Hey, tell me about your', .32, 'pet names and', 1, 'hey, tell me about your funny pet names and tricks. Write it below.'), 'Bye now. hey, tell me about your funny pet names and tricks. Write it below.');
+  assert.equal(spoke('You can do it like', 1.5, 'just like a picnic with your kids'), 'You can do it just like a picnic with your kids');
+  assert.equal(spoke('I like tea', .3, 'uh', .3, 'and I like cake'), 'I like tea and I like cake');
+  const W = say('I also want the blue kettle, I also want the kitchen to be much bigger'); W.forEach((w, i) => { if (i > 3) { w.s += .3; w.e += .3; } });
+  assert.ok(C.restarts(W).some(x => x.from === 0 && x.to === 6) && !C.restarts(W).some(x => x.to === 4));
 });
 const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }], p);
 test('hears each bit once and cuts a repeat at the pause', async () => {
   const asked = [], words = await hearAll(pcm, env, x => { asked.push(x.length / RATE); return 'now looking back'.split(' ').map((w, i) => ({ w, s: .2 + i * .9, e: 1.1 + i * .9 })); });
-  assert.equal(asked.length, 1);
+  assert.equal(asked.filter(t => t > 3).length, 1, asked.join(' '));       // and short bits again, to check for an "uh"
   const two = await hearAll(pcm, env, () => 'now looking back now looking back again'.split(' ').map((w, i) => ({ w, s: i < 3 ? .2 + i * .3 : 2 + (i - 3) * .25, e: i < 3 ? .45 + i * .3 : 2.2 + (i - 3) * .25 })));
   assert.equal(two.filter(w => w.off).length, 3);
   const K = C.keeps(C.allCuts(env, two, env.dur), env.dur);
@@ -97,7 +107,7 @@ test('hears each bit once and cuts a repeat at the pause', async () => {
 });
 test('numbers read like captions', () => {
   const t = s => tidyNumbers(say(s)).map(w => w.w).join(' ');
-  assert.equal(t('one hundred percent of people in the early two thousands, not twenty twenty six.'), '100% of people in the early 2000s, not 2026.');
+  assert.equal(t('one hundred percent of cats in the late two thousands, not twenty twenty six.'), '100% of cats in the late 2000s, not 2026.');
   assert.equal(t('I made five thousand dollars in thirty one days with one thing'), 'I made $5,000 in 31 days with one thing');
   assert.equal(t('one, two, three'), 'one, two, three');
 });
@@ -164,7 +174,7 @@ test('a line said again in other words: the first try goes, and one it is not su
   assert.equal(kept(await run('You need a big hook. | You do not need a big hook.', hook)), 'You need a big hook. You do not need a big hook.');
   assert.equal(kept(await run('Do you want a better hook today? | Yes you want a better hook today.', hook)), 'Do you want a better hook today? Yes you want a better hook today.');
   const asks = async s => (await run(s, [/plan|post/, /budget|editing/, /people/])).some(w => w.off === 'maybe');
-  assert.ok(await asks('I also need the post production. | I also need the editing part to be so much simpler at the end.'));        // dropped, then started over
+  assert.ok(await asks('I also need the cake topping. | I also need the frosting part to be so much thicker at the end.'));        // dropped, then started over
   assert.ok(!await asks('You need to have a plan. | You need to have a budget. | You need to have a reason for people to stay until the end.'));
   assert.equal(kept(await run('You need a good plan for this. | Most people never do it. | You need a good plan for this. | So here is mine.', [/plan/, /people/, /mine/])), 'Most people never do it. You need a good plan for this. So here is mine.');
   assert.equal(kept(await run('I love it. | It works. | I love it. | Go.', hook)), 'I love it. It works. I love it. Go.');
@@ -177,8 +187,8 @@ test('a faint noise in a long silence goes, also when it was taken for words, an
   assert.deepEqual(C.bumps(e).length, 1);
   assert.ok(C.total(C.keeps(C.allCuts(e, [{ w: 'Hi.', s: .5, e: 1.9 }, { w: 'order', s: 5.2, e: 5.9, off: 'noise' }, { w: 'there', s: 9, e: 10.5 }], e.dur), e.dur)) < 3.4);
   const quiet = (a, gap, b) => { const x = say(a), y = say(b), o = x.at(-1).e + gap; return C.findMistakes([...x, ...y.map(w => ({ ...w, s: w.s + o, e: w.e + o }))]).filter(w => !w.off).map(w => w.w).join(' '); };
-  assert.equal(quiet('I got my book bag.', 6, 'I got my bag. Ready to go'), 'I got my bag. Ready to go');
-  assert.equal(quiet('I got my book bag.', .5, 'I got my bag. Ready to go'), 'I got my book bag. I got my bag. Ready to go');
+  assert.equal(quiet('I got my gym shoes.', 6, 'I got my shoes. Ready to go'), 'I got my shoes. Ready to go');
+  assert.equal(quiet('I got my gym shoes.', .5, 'I got my shoes. Ready to go'), 'I got my gym shoes. I got my shoes. Ready to go');
 });
 test('the final video is as smooth as what was filmed, also when the phone switched halfway', () => {
   assert.deepEqual([24, 29.98, 60, 40, 31.2, 59, 20].map(C.smoothness), [24, 30, 60, 60, 30, 60, 20]);
@@ -193,14 +203,14 @@ test('a long stretch with only music in it goes, one with talking in it stays', 
 
 const flat = s => s.split(' ').map((w, i) => ({ w, s: i * .3, e: i * .3 + .25 })), stays = W => C.findMistakes(W).filter(w => !w.off).map(w => w.w).join(' ');
 test('a line started over in the same breath: the first try goes, lines built alike on purpose stay', () => {
-  const end = "I'm going to bet that you didn't know you can swap your phone background for a picture so that it's not just that boring plain wall.";
-  assert.equal(stays(flat("I bet you didn't know that you can swap the phone background for a different " + end)), end);
+  const end = "I'm going to bet that you didn't know you can swap your kitchen curtain for a blanket so that it's not just that boring plain window.";
+  assert.equal(stays(flat("I bet you didn't know that you can swap the kitchen curtain for a different " + end)), end);
   for (const s of ['If you want to grow on TikTok you need to post every day if you want to grow on Instagram you need to post every single day and that is it.',
     'So the first thing you want to do is open the app and tap on the plus sign and the next thing you want to do is open the app and tap on settings there.']) assert.equal(stays(flat(s)), s);
 });
 test('the same thing covered twice: it asks which one to keep, and leaves lists and recaps alone', () => {
   const ask = s => { const W = twice(flat(s)), i = W.findIndex(w => w.ask); return i < 0 ? null : [W[i].w, W[W[i].ask[0] + 1].w, W[W[i].ask[1]].w]; };
-  assert.deepEqual(ask("Here's a quick one. So to clean up your inbox open Gmail and search for the word unsubscribe. Select every email and click archive. Then make a label for clients and set a filter so it goes there. Okay so here I am in my inbox. I'm going to go to the search bar and type unsubscribe. Then I select all of these emails and hit archive. And now I make a new label and call it clients, and I set up a filter so they go there on their own. Follow me for more."), ['So', 'Okay', 'own.']);
+  assert.deepEqual(ask("Here's a quick one. So to clean up your kitchen open Gmail and search for the word unsubscribe. Select every email and click archive. Then make a label for clients and set a filter so it goes there. Okay so here I am in my kitchen. I'm going to go to the spice rack and type unsubscribe. Then I select all of these emails and hit archive. And now I make a new label and call it clients, and I set up a filter so they go there on their own. Follow me for more."), ['So', 'Okay', 'own.']);
   assert.equal(ask('Today I will show you how to batch ten videos in one hour. First write ten hooks in your notes app. Then set up your light and your phone by a window. Film all ten hooks in a row without stopping. Then change your shirt and film the rest. So to recap, write your hooks, set up your light, film everything in a row, and change your shirt. That is how you batch ten videos.'), null);
   assert.equal(ask('If you want to grow on Instagram you need to post carousels and talk in your stories every day. Your followers want to see your face. If you want to grow on TikTok you need to post short videos and jump on trends every day. New people want to see quick value. Both work, but pick one and stay with it for ninety days.'), null);
 });
@@ -232,7 +242,7 @@ test('a line someone stopped and started over is cut, and one they finished stay
   assert.equal(kept(await sayAgain(both, flat, ended(/^$/))), 'my daughter loves this toy my son loves this toy');
   const on = pause('I was tired', 'and I was ready to quit.');                                              // goes on, so it isn't even asked about
   assert.deepEqual(C.restarts(on), []);
-  const far = pause("you're like of course everyone is using the internet at work and at home too", "you're using the internet.");      // a long line isn't an earlier try of a short one
+  const far = pause("you're like of course everyone is riding the elevator at work and at home too", "you're riding the elevator.");      // a long line isn't an earlier try of a short one
   assert.deepEqual(C.restarts(far), []);
 });
 
