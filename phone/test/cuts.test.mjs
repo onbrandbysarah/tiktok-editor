@@ -86,10 +86,20 @@ test('a sentence dropped halfway, and one said again with "it" or "that"', () =>
   assert.equal(left("No, I'm just I'm never gonna use the elevator. And just I'm never gonna use that. And like now"), "No, I'm never gonna use the elevator. And like now");
   for (const s of ['You need a content plan. A content plan tells you what to post', 'He said it would never work. She said it would never work. My mom said so', 'The more you post, the better you get. The better you get, the more you sell', "Of course you're riding the elevator, of course everyone's riding the elevator, personal life", 'You need to post the video. You need to post it every single day', 'The more you post the more you sell and the more you rest', 'You can grow your page and you can grow your list', 'Tell me what you want and tell me what you need today']) assert.equal(left(s), s);
 });
+// words with a pause or an "uh" between them: a number is seconds of silence, "uh" is one that was found in the sound
+const spoke = (...bits) => { let t = 0; const W = []; for (const b of bits) { if (typeof b === 'number') { t += b; continue; } for (const w of b.split(' ')) { W.push({ w: w === 'uh' ? 'um' : w, s: t, e: t + .2, ...(w === 'uh' && { off: 'filler' }) }); t += .22; } } return C.findMistakes(W).filter(w => !w.off).map(w => w.w).join(' '); };
+test('an "uh" or a breath in the middle of a false start', () => {
+  assert.equal(spoke('The shed is tiny. Now for this we are going to first need a few more wooden boards', .3, 'uh', .2, 'from the back from the back of the', .9, 'for this we are first going to borrow', .8, 'For this we are first going to need a few more wooden boards and some nails.'), 'The shed is tiny. For this we are first going to need a few more wooden boards and some nails.');
+  assert.equal(spoke('Bye now.', 1, 'Hey, tell me about your', .32, 'pet names and', 1, 'hey, tell me about your funny pet names and tricks. Write it below.'), 'Bye now. hey, tell me about your funny pet names and tricks. Write it below.');
+  assert.equal(spoke('You can do it like', 1.5, 'just like a picnic with your kids'), 'You can do it just like a picnic with your kids');
+  assert.equal(spoke('I like tea', .3, 'uh', .3, 'and I like cake'), 'I like tea and I like cake');
+  const W = say('I also want the blue kettle, I also want the kitchen to be much bigger'); W.forEach((w, i) => { if (i > 3) { w.s += .3; w.e += .3; } });
+  assert.ok(C.restarts(W).some(x => x.from === 0 && x.to === 6) && !C.restarts(W).some(x => x.to === 4));
+});
 const hearAll = async (p, e, ask) => finish(e, [{ ...await hearTake(p, e, ask), off: 0 }], p);
 test('hears each bit once and cuts a repeat at the pause', async () => {
   const asked = [], words = await hearAll(pcm, env, x => { asked.push(x.length / RATE); return 'now looking back'.split(' ').map((w, i) => ({ w, s: .2 + i * .9, e: 1.1 + i * .9 })); });
-  assert.equal(asked.length, 1);
+  assert.equal(asked.filter(t => t > 3).length, 1, asked.join(' '));       // and short bits again, to check for an "uh"
   const two = await hearAll(pcm, env, () => 'now looking back now looking back again'.split(' ').map((w, i) => ({ w, s: i < 3 ? .2 + i * .3 : 2 + (i - 3) * .25, e: i < 3 ? .45 + i * .3 : 2.2 + (i - 3) * .25 })));
   assert.equal(two.filter(w => w.off).length, 3);
   const K = C.keeps(C.allCuts(env, two, env.dur), env.dur);
