@@ -134,7 +134,7 @@ function prep(file, hear = true, small = null) {              // small = its lig
       const [end, stats, sound] = await Promise.all([input.computeDuration(), track.computePacketStats(), getSound(input)]);
       const dur = Math.floor(Math.min(end, sound.duration || end) * 100) / 100;      // whole 10 ms steps, so takes line up exactly
       const mono = (await to16k(sound)).slice(0, Math.round(dur * 16000));
-      if (small) try { x.segs = await segsFrom(small); x.small = small; x.kept = true; } catch (e) { console.warn(e); }
+      if (small) try { x.segs = await segsFrom(small); x.small = small; x.kept = true; } catch (e) { trouble(e); }
       return { track, first, dur, fps: stats.averagePacketRate || 30, ch: channels(sound), mono, env: C.envelope(mono, 16000), rate: stats.averageBitrate || 0 };
     });
     x.opened.then(o => { x.o = o; lightUp(); }, () => {});
@@ -234,7 +234,7 @@ async function open(files, pops = [], saved = null, smalls = []) {
     words = []; pics = []; texts = []; caps = newCaps(); ops = []; splits = [...V.joins]; history = []; at = 0; selWord = selItem = selClip = null; openPanel = null; heard = 'working'; placing = false; draft = null;
     if (saved) { ({ words, pics, texts, caps, ops, splits } = saved.state); V.env.still = saved.state.still || null; draft = saved.id; heard = saved.state.heard ? 'yes' : 'working'; }
     recut();
-    if (!saved) { pics = pops.map(x => popUp(x.id, { hint: x.hint.trim(), auto: true })); placePops(); if (pics.length) { const v = V; setTimeout(() => findAims(v, true).catch(e => console.warn(e)), 300); } }
+    if (!saved) { pics = pops.map(x => popUp(x.id, { hint: x.hint.trim(), auto: true })); placePops(); if (pics.length) { const v = V; setTimeout(() => findAims(v, true).catch(trouble), 300); } }
     if (saved) at = Math.min(saved.state.at || 0, len);
     show('edit'); strip(); panel(null); undoBtn(); draftBtn(); await still();
     if (heard === 'working') hearing(ears);
@@ -247,12 +247,12 @@ const inPart = (p, t) => Math.max(p.first, Math.min(t - p.off, p.dur - .001));
 const inSeg = (s, p, t) => Math.max(0, Math.min(t - p.off, p.dur - .001) - s.from);
 const segAt = t => { const p = partAt(t); return segOf(p.x, Math.max(0, Math.min(t - p.off, p.dur - .001))); };      // the small copy, once it's there
 /** Frames of the whole video at the given (rising) times, moving from take to take. */
-async function* framesAt(times, size) {                     // size = null: the bare frames, to draw and close yourself
+async function* framesAt(times, size, sharp = false) {                     // size = null: the bare frames, to draw and close yourself. sharp = always from the original, not from the small copy
   const it = times[Symbol.asyncIterator]?.() ?? times[Symbol.iterator](); let n = await it.next();
   try {
     while (!n.done) {
-      const p = partAt(n.value), light = size ? segAt(n.value) : null;
-      const mine = async function* () { while (!n.done && partAt(n.value) === p && (!size || segAt(n.value) === light)) { yield light ? inSeg(light, p, n.value) : inPart(p, n.value); n = await it.next(); } };
+      const p = partAt(n.value), light = size && !sharp ? segAt(n.value) : null;
+      const mine = async function* () { while (!n.done && partAt(n.value) === p && (!size || sharp || segAt(n.value) === light)) { yield light ? inSeg(light, p, n.value) : inPart(p, n.value); n = await it.next(); } };
       for await (const f of size ? new M.CanvasSink((light || p).track, { fit: 'cover', ...size }).canvasesAtTimestamps(mine()) : new M.VideoSampleSink(p.track).samplesAtTimestamps(mine())) yield f;
     }
   } finally { await it.return?.(); }
@@ -342,7 +342,7 @@ async function hearing(ears, again = false) {
     if (V !== v || me !== job) return;
     const mono = new Float32Array(Math.round(V.dur * 16000)); for (const [i, x] of ears.entries()) mono.set((await x.opened).mono, Math.round(V.parts[i].off * 16000));
     const takes = all.map((h, i) => ({ ...h, off: V.parts[i].off })); V.env.still = stillIn(takes); let marked = mark(V.env, takes);
-    try { crashMark(true); marked = await sayAgain(marked, mean, ended); } catch (e) { console.warn(e); } finally { crashMark(false); }      // without it, only the repeats go
+    try { crashMark(true); marked = await sayAgain(marked, mean, ended); } catch (e) { trouble(e); } finally { crashMark(false); }      // without it, only the repeats go
     marked = twice(marked);
     if (V !== v || me !== job) return;
     whenFree(() => {
@@ -376,7 +376,8 @@ function placePops(looks) {
 /* Watching for pointing: a look at the person every so often, and closer where they point or say "this" or "here". What was seen is kept,
    by its time in the original, so after a cut, or for a picture added later, nothing has to be looked at twice. */
 const TICK = 8;                                             // looks a second, where it matters
-let spotJs = null;
+let spotJs = null, why = '';
+const trouble = e => { console.warn(e); why = String(e?.message || e).slice(0, 120); };
 async function watch(v, ticks) {
   v.seen ||= new Map(); ticks = [...new Set(ticks)].filter(k => !v.seen.has(k)).sort((a, b) => a - b);
   spotJs ||= await import('./spot.js');
@@ -384,8 +385,9 @@ async function watch(v, ticks) {
     const before = v.watching, bit = ticks.slice(i, i + 8).filter(k => !v.seen.has(k)); let free; v.watching = new Promise(r => { free = r; });
     try {
       await before; if (V !== v) return; let n = 0;
-      for await (const f of framesAt(bit.map(k => Math.min(v.dur - .01, k / TICK)), { width: 270, height: 480, poolSize: 2 })) {
-        v.seen.set(bit[n++], f ? await spotJs.seeFrame(f.canvas) : { faces: [], points: [], hands: [] });
+      for await (const f of framesAt(bit.map(k => Math.min(v.dur - .01, k / TICK)), { width: 540, height: 960, poolSize: 2 }, true)) {
+        const k = bit[n++], face = ![-2, -1, 1, 2].some(d => v.seen.get(k + d)?.looked);      // a face stays put, so it's looked for less often
+        if (f) v.seen.set(k, await spotJs.seeFrame(f.canvas, face));
         do await new Promise(r => setTimeout(r, player ? 200 : 0)); while (player && V === v); if (V !== v) return;      // it rests while they watch, so that stays smooth
       }
     } finally { free(); }
@@ -409,7 +411,7 @@ async function findAims(v, early = false) {
 async function lookAtPops() {
   if (!pics.some(p => p.auto)) return;
   const v = V; placing = true; status();
-  try { await findAims(v); } catch (e) { console.warn(e); }      // without it, the words have to do
+  try { await findAims(v); } catch (e) { trouble(e); }      // without it, the words have to do
   if (V !== v) return;
   whenFree(() => placePops());
   const L = openings(live, K, v.seen ? aimsNow().runs : []).map(l => l.text), mine = pics.filter(p => p.auto && !p.hint);
@@ -424,6 +426,12 @@ function keepSpot(p) { if (!isPic(p) || (picBox(p)[2] / W) * (picBox(p)[3] / H) 
 /** The middle one of them, so one odd spot doesn't count. */
 const usualOf = l => { if (!l.length) return null; const mid = k => l.map(s => s[k]).sort((a, b) => a - b)[l.length >> 1]; return { x: mid('x'), y: mid('y') }; };
 
+/** Only with ?gauge in the address: what it saw while placing, for a screenshot when a picture lands wrong. */
+function sawNote() {
+  if (!/[?&]gauge/.test(location.search)) return;
+  const S = V.seen ? [...V.seen.values()] : [], n = k => S.filter(f => f[k].length).length, d = $('sawNote') || el('div', { id: 'sawNote', className: 'gauge' }); d.style.top = 'auto'; d.style.bottom = '4px'; view.parentNode.append(d);
+  d.textContent = `looked at ${S.length}, face in ${n('faces')}, hand in ${n('hands')}, pointing ${V.seen && spotJs ? aimsNow().runs.map(r => r.s.toFixed(1) + '-' + r.e.toFixed(1)).join(' ') || 'never' : 'never'} | ${why || 'no trouble'}`;
+}
 /** Puts a pop-up where the person points, or else in their usual spot, but never over their face. */
 function spotPop(p, usual = usualOf(mySpots())) {
   const { seen, runs } = aimsNow(), [a] = span(p); p.z0 ??= p.z || START; p.z = p.z0; const [, , w, h] = picBox(p);
@@ -438,9 +446,9 @@ async function spotPops() {
       const mine = pics.filter(p => p.auto), left = mine.filter(p => !spotPop(p)), aimed = mine.filter(p => !left.includes(p));
       if (aimed.length && !mySpots().length) for (const p of left) spotPop(p, usualOf(aimed.map(p => ({ x: p.x, y: p.y }))));      // they pointed for some but not for others, and never moved one: the others go to that spot too
     });
-  } catch (e) { console.warn(e); }
+  } catch (e) { trouble(e); }
   if (V !== v) return;
-  placing = false; status(); if (!player && !making) still(); drawPanel(); autosave();
+  placing = false; sawNote(); status(); if (!player && !making) still(); drawPanel(); autosave();
 }
 /** A picture added later goes where it's asked for or pointed at too, if nothing else is there yet. Otherwise it stays where the video was stopped. */
 let moved = null;                                           // { p, was } = it went somewhere else than where they stopped
@@ -459,10 +467,10 @@ async function placeLate(fresh, from) {
       for (const p of fresh) if (p.late) spotPop(p);
       const a = span(fresh[0])[0]; if (fresh[0].s !== was[0] && Math.abs(a - from) > .3) { moved = { p: fresh[0], was: was[0], from }; if (!player && !drag && !pull) at = a; }
     });
-  } catch (e) { console.warn(e); }
+  } catch (e) { trouble(e); }
   for (const p of fresh) delete p.late;
   if (V !== v) return;
-  placing = false; status(); strip(); drawPanel(); if (!player && !making) still(); autosave();
+  placing = false; sawNote(); status(); strip(); drawPanel(); if (!player && !making) still(); autosave();
 }
 
 /* ---------- drafts ---------- */
@@ -479,7 +487,7 @@ async function saveDraft() {
       for (const [k, m] of media) if (pics.some(p => p.id === k)) files[k] = m.file;
       await Drafts.saveFiles(id, files);
     }
-    for (const [i, { x }] of V.parts.entries()) if (x.small && x.kept !== id) try { if (x.kept !== true) await Drafts.saveFiles(id, { ['light' + i]: x.small }); x.kept = id; } catch (e) { console.warn(e); }      // the light copy too, so it opens ready to watch
+    for (const [i, { x }] of V.parts.entries()) if (x.small && x.kept !== id) try { if (x.kept !== true) await Drafts.saveFiles(id, { ['light' + i]: x.small }); x.kept = id; } catch (e) { trouble(e); }      // the light copy too, so it opens ready to watch
     const said = live.filter(w => !w.off).slice(0, 7).map(w => w.w).join(' ');
     await Drafts.save({ id, when: Date.now(), takes: V.files.length, len, said, thumb: lastFrame ? copyOf(lastFrame, 180, 320).toDataURL('image/jpeg', .75) : V.thumbs[0] || '', state: JSON.parse(JSON.stringify(stateNow())) });
     draft = id; saving = false; draftBtn('Saved ✓'); setTimeout(() => { if (!saving) draftBtn(); }, 1800);
@@ -495,7 +503,7 @@ function autosave() { if (!draft) return; clearTimeout(saveSoon); saveSoon = set
 $('saveDraft').onclick = () => saveDraft();
 /** On the first screen, all drafts are one folder. It opens into a page with every draft on it. */
 async function drawDrafts() {
-  let all = []; try { all = await Drafts.list(); } catch (e) { console.warn(e); }
+  let all = []; try { all = await Drafts.list(); } catch (e) { trouble(e); }
   const pic = d => d.thumb ? el('img', { src: d.thumb, alt: '' }) : el('span');
   $('drafts').hidden = !all.length; $('draftN').textContent = `${all.length} video${all.length > 1 ? 's' : ''}`;
   $('draftPile').replaceChildren(...all.slice(0, 3).reverse().map(pic));

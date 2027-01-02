@@ -9,6 +9,7 @@ import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
 import { aims, bestSpot, gestures, spotAt } from '../spot.js';
+import { around, half, piece, points } from '../see.js';
 import { sayAgain, verdict, twice, endings } from '../again.js';
 import { box, part, turn, pullCrop } from '../frame.js';
 
@@ -304,4 +305,13 @@ test('"just like this" is when to show it, with a hand hanging down pointing at 
   const just = W.find(w => w.w === 'just').s, [p] = place([{ max: 3 }], W, K); assert.ok(p.s > just - 1 && p.s < just, p.s);
   const seen = Array.from({ length: 40 }, (_, i) => ({ t: p.s - 1 + i / 8, faces: [[.2, .15, .35, .25]], hands: [], points: [], downs: [{ x: .74, y: .58, dx: 0, dy: 1 }] }));
   const s = spotAt(p.s, .4, .2, seen, [], null, null, true); assert.ok(s.pointed && s.x > .6 && s.y > .6, JSON.stringify(s)); assert.ok(!spotAt(p.s, .4, .2, seen, []).pointed);
+});
+
+test('the piece around a turned hand is cut out straight, and its points land back where they were', () => {
+  const w = 200, h = 300, data = new Uint8ClampedArray(w * h * 4); for (let y = 148; y < 153; y++) for (let x = 118; x < 123; x++) data[(y * w + x) * 4] = 255;      // one red dot at 120, 150
+  const at = [100, 150, 80, Math.PI / 2], P = piece({ w, h, data }, ...at, 224); let best = 0; for (let i = 0; i < P.length; i += 3) if (P[i] > P[best]) best = i;
+  const L = new Float32Array(63); L[0] = (best / 3) % 224; L[1] = Math.floor(best / 3 / 224);
+  const [p] = points(L, at, { w, h }); assert.ok(Math.abs(p.x * w - 120) < 4 && Math.abs(p.y * h - 150) < 4, JSON.stringify(p));
+  const up = around({ x: 100, y: 150, w: 20, h: 20, turn: 0 }); assert.deepEqual(up, [100, 140, 52, 0]);      // the fingers are above the palm
+  const s = half({ w: 4, h: 2, data: Uint8ClampedArray.from({ length: 32 }, (_, i) => i % 4 === 3 ? 255 : (i >> 2) % 4 < 2 ? 200 : 40) }); assert.deepEqual([s.w, s.h, s.data[0], s.data[4]], [2, 1, 200, 40]);
 });

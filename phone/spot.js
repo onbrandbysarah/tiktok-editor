@@ -1,16 +1,13 @@
 // Finds a good place on the screen for a pop-up: where the person is pointing, and never over their face.
-// Uses two small free models from Google (MediaPipe), on the phone itself. Loaded only when there are pop-ups.
-const LIB = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0', MODELS = 'https://storage.googleapis.com/mediapipe-models/';
-let eyes = null;
-async function load() {
-  const { FilesetResolver, FaceDetector, HandLandmarker } = await import(LIB + '/vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
-  const base = p => ({ baseOptions: { modelAssetPath: MODELS + p, delegate: 'CPU' }, runningMode: 'IMAGE' });
-  return {
-    face: await FaceDetector.createFromOptions(files, base('face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite')),
-    hand: await HandLandmarker.createFromOptions(files, { ...base('hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'), numHands: 2 }),
-  };
+// The looking itself is done by eyes.js, on the phone. Loaded only when there are pop-ups.
+let eyes = null, asked = 0;
+function wake() {
+  const w = new Worker(URL.createObjectURL(new Blob([`import ${JSON.stringify(new URL('./eyes.js', import.meta.url).href)};`], { type: 'text/javascript' })), { type: 'module' }), wait = new Map(); let idle = 0;
+  w.onmessage = ({ data: d }) => { const a = wait.get(d.id); wait.delete(d.id); d.error ? a?.no(new Error(d.error)) : a?.ok(d.seen); clearTimeout(idle); if (d.error) stop(d.error); else if (!wait.size) idle = setTimeout(stop, 15000, 'resting'); };      // done for now: gives the memory back. The next look starts it up again
+  const stop = why => { w.terminate(); if (eyes?.w === w) eyes = null; for (const a of wait.values()) a.no(new Error(why)); wait.clear(); };
+  w.onerror = e => stop('eyes: ' + (e.message || 'stopped'));
+  return { w, stop, look: (pic, face) => new Promise((ok, no) => { const id = ++asked; wait.set(id, { ok, no }); w.postMessage({ id, pic, face }, [pic.data.buffer]); }) };
 }
-
 /** Where a hand is pointing, as { x, y, dx, dy } (0 to 1 of the screen, plus a direction), or null. L = 21 hand points. */
 export function pointing(L, wide = 9 / 16) {
   const d = (a, b) => Math.hypot((L[a].x - L[b].x) * wide, L[a].y - L[b].y);
@@ -44,7 +41,8 @@ export function bestSpot({ w, h, faces = [], point = null, hands = [], usual = n
     const a = x - w / 2, b = y - h / 2;
     // how much of the face it hides; an ear or some hair is fine
     const over = Math.max(0, ...faces.map(f => Math.max(0, Math.min(a + w, f[0] + f[2]) - Math.max(a, f[0])) * Math.max(0, Math.min(b + h, f[1] + f[3]) - Math.max(b, f[1])) / (f[2] * f[3])));
-    const cost = Math.max(0, over - .07) * 12 + Math.hypot(x - aim.x, y - aim.y) + (Math.abs(x - .5) < .15 ? .15 : 0);
+    const tip = point ? Math.max(0, Math.min(point.x - a, a + w - point.x, point.y - b, b + h - point.y)) : 0;      // how far it covers the fingertip
+    const cost = tip * 1.2 + Math.max(0, over - .07) * 12 + Math.hypot(x - aim.x, y - aim.y) + (Math.abs(x - .5) < .15 ? .15 : 0);
     if (!best || cost < best.cost) best = { cost, x, y };
   }
   return { x: best.x, y: best.y, cost: best.cost };
@@ -53,13 +51,19 @@ export function bestSpot({ w, h, faces = [], point = null, hands = [], usual = n
 /** Leaves out hands that are the same the whole video through: that's holding a microphone, not pointing. calm = hands seen here and there in the video, seen = how many pictures that was. */
 export const gestures = (points, calm, seen) => points.filter(p => calm.filter(q => q.dx * p.dx + q.dy * p.dy > .6 && (p.holds || q.holds && Math.hypot(q.x - p.x, q.y - p.y) < .12)).length < seen / 3);
 
-/** What's in one picture: faces, pointing fingers and hands held up. */
-export async function seeFrame(f) {
-  const { face, hand } = await (eyes ||= load().catch(e => { eyes = null; throw e; })), faces = [], points = [], hands = [], downs = [];
-  for (const { boundingBox: b } of face.detect(f).detections) faces.push([b.originX / f.width, b.originY / f.height, b.width / f.width, b.height / f.height]);
-  for (const L of hand.detect(f).landmarks) { const p = pointing(L, f.width / f.height); if (p) points.push(p); if (L[9].y < .65 && L[9].y < L[0].y) hands.push([L[9].x, L[9].y]);
-    if (L[8].y > L[5].y + .05 && L[8].y > L[0].y - .02 && L[8].y > L[6].y - .02) downs.push({ x: L[8].x, y: L[8].y, dx: 0, dy: 1 }); }      // hanging from the wrist, finger down
-  return { faces, points, hands, downs };
+/** What's in one picture: faces, pointing fingers and hands held up. f = a canvas. */
+export async function seeFrame(f, face = true) {
+  const { width: w, height: h } = f, seen = await (eyes ||= wake()).look({ w, h, data: f.getContext('2d').getImageData(0, 0, w, h).data }, face);
+  return { faces: seen.faces, looked: face, ...hold(seen.hands, w / h) };
+}
+/** What the hands in a picture are doing. */
+export function hold(all, wide = 9 / 16) {
+  const points = [], hands = [], downs = [];
+  for (const L of all) {
+    const p = pointing(L, wide); if (p) points.push(p); if (L[9].y < .65 && L[9].y < L[0].y) hands.push([L[9].x, L[9].y]);
+    if (L[8].y > L[5].y + .05 && L[8].y > L[0].y - .02 && L[8].y > L[6].y - .02) downs.push({ x: L[8].x, y: L[8].y, dx: 0, dy: 1 });      // hanging from the wrist, finger down
+  }
+  return { points, hands, downs };
 }
 
 /**
@@ -91,6 +95,6 @@ export function spotAt(s, w, h, seen, runs, usual = null, run = null, show = fal
   const mean = k => P.reduce((n, p) => n + p[k], 0) / P.length;
   const all = { faces: near.flatMap(f => f.faces), hands: near.flatMap(f => f.hands), usual, point: run ? { x: mean('x'), y: mean('y'), dx: mean('dx'), dy: mean('dy') } : null };
   // no room where they point, next to their face? Then a bit smaller, rather than somewhere else
-  const fits = (run ? [1, .88, .76, .64] : [1]).map(k => { const b = bestSpot({ w: w * k, h: h * k, ...all }); return { ...b, k, cost: b.cost + (1 - k) * .3 }; }).sort((a, b) => a.cost - b.cost)[0];
+  const fits = (run ? [1, .9, .8, .7] : [1]).map(k => { const b = bestSpot({ w: w * k, h: h * k, ...all }); return { ...b, k, cost: b.cost + (1 - k) * .3 }; }).sort((a, b) => a.cost - b.cost)[0];
   return { pointed: !!run, x: fits.x, y: fits.y, k: fits.k };
 }
