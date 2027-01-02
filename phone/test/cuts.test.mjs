@@ -8,7 +8,8 @@ import * as C from '../cuts.js';
 import { hearTake, finish } from '../hear.js';
 import { tidyNumbers } from '../numbers.js';
 import { openings, place } from '../place.js';
-import { bestSpot, gestures } from '../spot.js';
+import { aims, bestSpot, gestures, spotAt } from '../spot.js';
+import { around, half, piece, points } from '../see.js';
 import { sayAgain, verdict, twice, endings } from '../again.js';
 import { box, part, turn, pullCrop } from '../frame.js';
 
@@ -126,18 +127,18 @@ test('pop-ups stay off the face and go where a hand points', () => {
   assert.ok(left.x < .3 && left.y < .2 && down.x > .7 && down.y > .65);
 });
 
-const asks = 'This is a test video. I want you to make a video of baby Mia pop up. Then I want you to make a video of Brian pop up. Make sure you cut out all my silent pauses.'.split(' ').map((w, i) => ({ w, s: i * .4, e: i * .4 + .35 }));
+const asks = 'Here is my first clip. I would love to have a video of little Nia pop up. Then it would be nice for a video of Oscar pop up. After that we can go on with all my other tips.'.split(' ').map((w, i) => ({ w, s: i * .4, e: i * .4 + .35 }));
 const askK = [{ s: 0, e: 20, o: 0 }], when = w => +(asks.findIndex(x => x.w === w) * .4).toFixed(1);
 const ups = (items, looks) => place(items.map(x => ({ max: 4, ...x })), asks, askK, looks).map(x => +x.s.toFixed(1));
 test('a pop-up asked for out loud comes up at its name', () => {
-  const [mia, brian] = [when('baby'), when('Brian')];
-  assert.deepEqual(openings(asks, askK).filter(o => o.asked).map(o => o.text.replace(/\W+$/, '')), ['baby Mia', 'Brian']);
-  assert.deepEqual(ups([{}, {}]), [mia, brian]);
-  assert.deepEqual(ups([{ hint: 'when I say Brian' }, {}]), [brian, mia]);
-  assert.deepEqual(ups([{ hint: 'picture of Brian' }, { hint: 'Mya' }]), [brian, when('Mia')]);
+  const [nia, oscar] = [when('little'), when('Oscar')];
+  assert.deepEqual(openings(asks, askK).filter(o => o.asked).map(o => o.text.replace(/\W+$/, '')), ['little Nia', 'Oscar']);
+  assert.deepEqual(ups([{}, {}]), [nia, oscar]);
+  assert.deepEqual(ups([{ hint: 'when I say Oscar' }, {}]), [oscar, nia]);
+  assert.deepEqual(ups([{ hint: 'picture of Oscar' }, { hint: 'Nya' }]), [oscar, when('Nia')]);
   const O = openings(asks, askK), like = k => O.map(o => o.asked && o.text.includes(k) ? .9 : .02);
-  assert.deepEqual(ups([{}, {}], [like('Brian'), like('Mia')]), [brian, mia]);
-  assert.deepEqual(ups([{}, {}], [O.map(() => .2), O.map(() => .2)]), [mia, brian]);
+  assert.deepEqual(ups([{}, {}], [like('Oscar'), like('Nia')]), [oscar, nia]);
+  assert.deepEqual(ups([{}, {}], [O.map(() => .2), O.map(() => .2)]), [nia, oscar]);
 });
 test('a pop-up goes on the emptier side, or by a hand held up, never over the face', () => {
   const size = { w: .4, h: .3 }, right = [[.45, .3, .35, .2]], left = [[.15, .3, .35, .2]];
@@ -287,4 +288,30 @@ test('where nobody talks is cut, also when it is not quiet there, and a word tha
   assert.equal(stillIn([{ still: [[1, 2]], off: 0 }, { still: null, off: 5 }]), null);
   const env = { db: new Float32Array(200).fill(-60), dur: 2 }; env.db.fill(-15, 80, 88);
   assert.deepEqual(C.around([[.55, 1.1]], env, [{ w: 'go', s: .1, e: .4 }, { w: 'the', s: .8, e: .9 }, { w: 'end', s: 1.2, e: 1.5 }].map(w => ({ ...w }))).length, 2);
+});
+
+test('a picture comes up when they point and say so, just past their finger, and counting or a hand flying by does not pull it', () => {
+  let t = 0; const line = text => text.split(' ').map(w => ({ w, s: t, e: (t += .3) - .02 })), say = l => l.flatMap(line), W = say(['I have so many things to tell you today.', 'My first tip is to start with a plan.', 'Look at this one right here.', 'And then you just keep on going with it.']), K = [{ s: 0, e: t, o: 0 }];
+  const look = W.find(w => w.w === 'Look').s, face = [.35, .3, .35, .25], up = { x: .15, y: .35, dx: -.3, dy: -.95 };
+  const film = f => Array.from({ length: Math.floor(t * 8) }, (_, i) => ({ t: i / 8, faces: [face], hands: [], points: f(i / 8) })), at = (t, a, b) => t >= a && t < b;
+  const seen = film(t => at(t, look, look + 1) ? [up] : at(t, 1, 1.1) ? [up] : []), runs = aims(seen, seen.filter((_, i) => i % 8 === 0)); assert.equal(runs.length, 1);
+  const [p] = place([{ max: 3 }], W, K, null, runs); assert.ok(Math.abs(p.s - look) < .4, p.s);
+  const spot = spotAt(p.s, .4, .2, seen, runs, { x: .75, y: .6 }, p.run); assert.ok(spot.pointed && spot.x < .3 && spot.y < .35, JSON.stringify(spot));
+  const low = film(t => at(t, 1, 2.5) ? [{ x: .1, y: .8, dx: -.9, dy: -.4 }] : []), count = aims(low, low.filter((_, i) => i % 8 === 0)); assert.ok(count.every(r => r.low));
+  assert.ok(!openings(W, K, count).some(o => o.called));
+});
+test('"just like this" is when to show it, with a hand hanging down pointing at what is below it', () => {
+  let t = 0; const line = text => text.split(' ').map(w => ({ w, s: t, e: (t += .3) - .02 })), W = ['There is one thing that you have to do first.', 'You are going to write them a short note just like this.', 'Then you wait for them to answer you.'].flatMap(line), K = [{ s: 0, e: t, o: 0 }];
+  const just = W.find(w => w.w === 'just').s, [p] = place([{ max: 3 }], W, K); assert.ok(p.s > just - 1 && p.s < just, p.s);
+  const seen = Array.from({ length: 40 }, (_, i) => ({ t: p.s - 1 + i / 8, faces: [[.2, .15, .35, .25]], hands: [], points: [], downs: [{ x: .74, y: .58, dx: 0, dy: 1 }] }));
+  const s = spotAt(p.s, .4, .2, seen, [], null, null, true); assert.ok(s.pointed && s.x > .6 && s.y > .6, JSON.stringify(s)); assert.ok(!spotAt(p.s, .4, .2, seen, []).pointed);
+});
+
+test('the piece around a turned hand is cut out straight, and its points land back where they were', () => {
+  const w = 200, h = 300, data = new Uint8ClampedArray(w * h * 4); for (let y = 148; y < 153; y++) for (let x = 118; x < 123; x++) data[(y * w + x) * 4] = 255;      // one red dot at 120, 150
+  const at = [100, 150, 80, Math.PI / 2], P = piece({ w, h, data }, ...at, 224); let best = 0; for (let i = 0; i < P.length; i += 3) if (P[i] > P[best]) best = i;
+  const L = new Float32Array(63); L[0] = (best / 3) % 224; L[1] = Math.floor(best / 3 / 224);
+  const [p] = points(L, at, { w, h }); assert.ok(Math.abs(p.x * w - 120) < 4 && Math.abs(p.y * h - 150) < 4, JSON.stringify(p));
+  const up = around({ x: 100, y: 150, w: 20, h: 20, turn: 0 }); assert.deepEqual(up, [100, 140, 52, 0]);      // the fingers are above the palm
+  const s = half({ w: 4, h: 2, data: Uint8ClampedArray.from({ length: 32 }, (_, i) => i % 4 === 3 ? 255 : (i >> 2) % 4 < 2 ? 200 : 40) }); assert.deepEqual([s.w, s.h, s.data[0], s.data[4]], [2, 1, 200, 40]);
 });

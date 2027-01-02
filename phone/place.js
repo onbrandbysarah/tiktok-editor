@@ -16,10 +16,36 @@ export function lines(words, K) {
   return L.map(l => ({ ...l, text: l.words.map(w => w.w).join(' ') }));
 }
 
-// People often just ask for it out loud: "a video of baby Mia", "Brian pops up".
+// People often just ask for it out loud: "a video of little Nia", "Oscar pops up".
 const KIND = /^(videos?|clips?|pictures?|pics?|photos?|images?|screenshots?|overlays?)$/, SKIP = /^(a|an|the|my|our|your|this|that|me|of|with|to|have|make|show|and|then|let|get|see|it|is|when|i|say|talk|about|put|here|at|part|where|on|in|for)$/;
-/** The places a pop-up could come up: each time one is asked for, starting at its name, and every other line. */
-export function openings(words, K) {
+export const SHOW = /^(this|these|here|heres|look|see|there|pictures?|pics?|photos?|screenshots?|images?|videos?|clips?)$/;
+/**
+ * The places a pop-up could come up: each time one is asked for, starting at its name, each time they point, and every other line.
+ * runs = when they point, from spot.js. Pointing while saying "this" or "right here" is as good as asking for it; only pointing says less.
+ */
+export function openings(words, K, runs = []) {
+  const all = base(words, K), free = [...runs];
+  for (const o of all) if (o.asked) {
+    const mine = free.filter(r => !r.low && r.s < (o.e ?? o.s) + 1.5 && r.e > o.s - 1); if (!mine.length) continue;
+    o.run = mine.sort((a, b) => b.n - a.n)[0]; for (const r of mine) free.splice(free.indexOf(r), 1);
+  }
+  const L = lines(words, K), W = L.flatMap(l => l.words);
+  for (const r of free) {
+    const near = W.filter(w => w.s > r.s - .5 && w.s < r.e + 1.6 && SHOW.test(norm(w.w)) && !all.some(o => o.asked && w.s > o.s - 1.5 && w.s < o.e)), called = near.find(w => w.s > r.s - .3 && w.s < r.e + .3), first = W.find(w => Math.abs(w.s - r.s) < .35);
+    const s = (called || first)?.s ?? r.s, l = L.findLast(l => l.s <= s + .01) || L[0], o = { s, e: Math.max(s + .5, l?.e ?? r.e), text: l?.text || '', run: r, called: near.length > 0 && !r.low && r.n > 2 };
+    const k = all.findIndex(x => !x.asked && !x.run && Math.abs(x.s - (l?.s ?? -9)) < .01);      // it takes the place of its line
+    if (k >= 0) all[k] = o; else all.push(o);
+  }
+  // "make a list just like this." They'd show it then, also where the pointing can't be seen. It comes up with the thing they name just before.
+  W.forEach((w, i) => {
+    if (i < 2 || !/^(this|these)$/.test(norm(w.w)) || norm(W[i - 1].w) !== 'like' || !/^(just|exactly|looks?)$/.test(norm(W[i - 2].w)) || !/[.,!?]$/.test(w.w) && W[i + 1]?.s < w.s + .6) return;
+    const s = W.find(v => v.s > W[i - 2].s - .9).s; if (all.some(o => (o.asked || o.called) && o.s > s - 2 && o.s < w.s + .5)) return;
+    const k = all.findLastIndex(o => o.s <= w.s && !o.run && !o.asked), o = { s, e: w.s + .5, text: all[k]?.text || '', called: true, show: true };
+    if (k >= 0) all[k] = o; else all.push(o);
+  });
+  return all.sort((a, b) => a.s - b.s);
+}
+function base(words, K) {
   return lines(words, K).flatMap(l => {
     const W = l.words.map(w => norm(w.w)), asks = [];
     const ask = (a, b) => {                                  // words a to b name it
@@ -33,38 +59,39 @@ export function openings(words, K) {
   });
 }
 
-/** When the words typed for a pop-up are said, or null. */
-export function whenSaid(hint, L) {
+/** When the words typed for a pop-up are said, or null. Said more than once: when they point, if they do. */
+export function whenSaid(hint, L, runs = []) {
   const W = L.flatMap(l => l.words), all = hint.split(/\s+/).map(norm).filter(Boolean), close = (a, b) => same(a, b) || a.length > 2 && b.length > 2 && a[0] === b[0] && Math.abs(a.length - b.length) < 2 && off1(a, b);
   const find = H => {
     let best = null;
     for (let i = 0; H.length && i < W.length; i++) {
       let at = i, hit = 0;                                   // in order, with room for a word or two in between
       for (const h of H) for (let j = at; j < Math.min(W.length, i + H.length + 2); j++) if (close(h, norm(W[j].w))) { hit++; at = j + 1; break; }
-      if (hit / H.length > (best?.hit ?? .59) && close(H[0], norm(W[i].w))) best = { hit: hit / H.length, s: W[i].s };
+      const fit = hit / H.length + (runs.some(r => r.s < W[i].s + 1.5 && r.e > W[i].s - 1) ? .3 : 0);
+      if (hit / H.length > .59 && fit > (best?.fit ?? 0) && close(H[0], norm(W[i].w))) best = { fit, s: W[i].s };
     }
     return best && best.s;
   };
-  // "when I say Brian", "picture of Brian": it's the name that counts
+  // "when I say Oscar", "picture of Oscar": it's the name that counts
   const key = all.filter(h => !SKIP.test(h) && !KIND.test(h)); let from = key.length ? all.indexOf(key[0]) : 0;
   while (from && /^(a|an|the|my|our|your)$/.test(all[from - 1])) from--;
   return find(all.slice(from)) ?? find(key) ?? key.sort((a, b) => b.length - a.length).filter(h => h.length > 2).map(h => find([h])).find(s => s != null) ?? null;
 }
-/** The same word but for one letter, as in Mia and Mya. */
+/** The same word but for one letter, as in Nia and Nya. */
 function off1(a, b) { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1); }
 
 const orders = a => a.length < 2 ? [a] : a.flatMap((x, i) => orders([...a.slice(0, i), ...a.slice(i + 1)]).map(o => [x, ...o]));
 
 /**
  * items: [{ hint, max }] in the order they were added; looks[i][j] = how well item i fits opening j (0 to 1), if known.
- * Gives back [{ s, d }] in seconds of the finished video.
+ * runs = when they point. Gives back [{ s, d, run }] in seconds of the finished video.
  */
-export function place(items, words, K, looks = null) {
-  const len = total(K), L = openings(words, K), n = items.length, first = Math.min(1.5, len / 4);
-  const said = items.map(x => x.hint ? whenSaid(x.hint, lines(words, K)) : null), rest = [...items.keys()].filter(i => said[i] == null), at = [...said], sure = said.map(s => s != null);
+export function place(items, words, K, looks = null, runs = []) {
+  const len = total(K), L = openings(words, K, runs).map(l => ({ ...l, pull: l.asked ? l.run ? 2.8 : 1.6 : l.called ? 1.6 : (CUE.test(l.text) ? .4 : 0) + (l.run ? .4 : 0), named: l.asked, asked: l.asked || l.called })), n = items.length, first = Math.min(1.5, len / 4);
+  const said = items.map(x => x.hint ? whenSaid(x.hint, lines(words, K), runs) : null), rest = [...items.keys()].filter(i => said[i] == null), at = [...said], sure = said.map(s => s != null);
   if (L.length >= rest.length && rest.length) {
     // They come up in the order they were added; each picks the line that fits it best, spread out when nothing stands out.
-    const score = (i, r, j) => (looks?.[i] ? 2 * looks[i][j] : 0) + (L[j].asked ? 1.6 : CUE.test(L[j].text) ? .4 : 0) - 1.2 * Math.abs((L[j].s + L[j].e) / 2 / len - (r + .5) / rest.length) - (L[j].e < first && !L[j].asked ? 1 : 0) - (said.some(s => s != null && Math.abs(s - L[j].s) < (L[j].asked ? 1 : 3)) ? (L[j].asked ? 3 : 1) : 0) - (L[j].s > len - 2 && !L[j].asked ? 1 : 0);
+    const score = (i, r, j) => (looks?.[i] ? 2 * looks[i][j] : 0) + L[j].pull - 1.2 * Math.abs((L[j].s + L[j].e) / 2 / len - (r + .5) / rest.length) - (L[j].e < first && !L[j].asked ? 1 : 0) - (said.some(s => s != null && Math.abs(s - L[j].s) < (L[j].asked ? 1 : 3)) ? (L[j].asked ? 3 : 1) : 0) - (L[j].s > len - 2 && !L[j].named ? 1 : 0);
     const fit = order => {
       const S = [], from = [], pick = [];
       order.forEach((i, r) => {
@@ -87,7 +114,8 @@ export function place(items, words, K, looks = null) {
   order.forEach((i, k) => {
     const s = Math.min(Math.max(at[i], sure[i] ? 0 : first, end), Math.max(0, len - 1)), next = k + 1 < order.length ? Math.max(at[order[k + 1]], s + 1.5) : len;
     const d = Math.max(.5, Math.min(items[i].max, next - s, len - s));
-    out[i] = { s, d }; end = s + d;
+    const run = L.find(l => l.run && Math.abs(l.s - s) < .05)?.run || runs.find(r => !r.low && r.n > 2 && r.s < s + 1.5 && r.e > s - .9) || null;
+    out[i] = { s, d, run }; end = s + d;
   });
   return out;
 }
