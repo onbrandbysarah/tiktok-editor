@@ -33,7 +33,7 @@ export function pairs(words) {
 }
 const common = (a, b) => { let p = new Array(b.length + 1).fill(0); for (const x of a) { const c = [0]; b.forEach((y, j) => c.push(same(x, y) ? p[j] + 1 : Math.max(p[j + 1], c[j]))); p = c; } return p[b.length]; };
 
-/** "I also need the post production. I also need the editing interface to be so much simpler.": the same opening, a word or two, then the same opening again and a much longer ending. People say this on purpose too ("This is for the moms. This is for the women who..."), so the person is asked. */
+/** "I also need the cake topping. I also need the frosting to be so much thicker.": the same opening, a word or two, then the same opening again and a much longer ending. People say this on purpose too ("This is for the moms. This is for the women who..."), so the person is asked. */
 const opening = (A, B) => { let m = 0; while (m < A.length && m < B.length && same(A[m], B[m])) m++; return m; };
 export const startedOver = (A, B) => { const m = opening(A, B), rest = A.length - m; return m > 3 && rest > 0 && rest < 3 && B.length - m > 2 * rest + 1 && !A.some(w => NOT.test(w)); };
 

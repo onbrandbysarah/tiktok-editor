@@ -984,7 +984,7 @@ const unsure = () => heard !== 'yes' ? [] : words.flatMap((w, i) => w.ask && !li
 const cutLines = () => { const out = []; live.forEach((w, i) => { if (!w.off || w.off === 'you') return; const last = out.at(-1); if (last && last[1] === i - 1) last[1] = i; else out.push([i, i]); }); return out.filter(([a, b]) => b - a > 1 && live.slice(a, b + 1).some(w => w.off !== 'filler') || live.slice(a, b + 1).some(w => w.off === 'aside')); };
 /** Cut because it sounds like talk to someone else in the room, not to the camera. */
 const isAside = ([a, b]) => { const w = words.slice(a, b + 1); return w.filter(x => x.off === 'aside').length * 2 >= w.length; };
-/** "now looking back [at that, now looking back] at that" is where it's cut, for the sound. "[now looking back at that,] now looking back at that" is easier to read. */
+/** "now driving home [at night, now driving home] at night" is where it's cut, for the sound. "[now driving home at night,] now driving home at night" is easier to read. */
 const readable = ([a, b]) => { while (a > 0 && !live[a - 1].off && C.norm(live[a - 1].w) === C.norm(live[b].w)) a--, b--; return [a, b]; };
 let cutsOpen = false;
 function drawCuts() {
